@@ -1833,9 +1833,12 @@ def git_push_novel(slug: str, novel_name: str) -> bool:
 
     print(f"\n  [git] Pushing {novel_name} to GitHub…")
 
-    def run(cmd: list[str]) -> tuple[int, str]:
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        return result.returncode, (result.stdout + result.stderr).strip()
+    def run(cmd: list[str], timeout: int = 30) -> tuple[int, str]:
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            return result.returncode, (result.stdout + result.stderr).strip()
+        except subprocess.TimeoutExpired:
+            return -1, f"Command timed out after {timeout}s (GitHub may be unreachable)"
 
     for path in [data_path, read_path, index_path, config_path]:
         if os.path.exists(path):
