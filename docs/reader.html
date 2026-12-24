@@ -154,7 +154,7 @@
       if (!loaded.length) { showError('Could not load any chapters.'); return; }
 
       const firstCh = loaded[0];
-      const lastNum = loaded[loaded.length - 1].num;
+      const lastNum = toLoad[toLoad.length - 1];
 
       // Update title
       const titleText = lastNum > startCh
@@ -168,7 +168,11 @@
 
       // Build article HTML
       let html = '';
-      loaded.forEach((ch, i) => {
+      chapters.forEach((ch, i) => {
+        if (!ch) {
+          html += `<div class="ch-divider">— ✦ —</div>\n<p class="error" role="alert">Chapter ${toLoad[i]} could not be loaded. <a href="">Reload the page</a> to try again.</p>\n`;
+          return;
+        }
         if (i > 0) html += `<div class="ch-divider">— ✦ —</div>\n<h2>${esc(ch.title || 'Chapter ' + ch.num)}</h2>\n`;
         const paras = (ch.content || '')
           .split(/\n\n+/)

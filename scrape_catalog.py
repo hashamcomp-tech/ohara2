@@ -315,11 +315,26 @@ def normalize(text: str) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
 
 
+# A line that is nothing but a web address, optionally after "visit" / "read at".
+_BARE_URL_LINE = re.compile(
+    r"(?:(?:visit|read (?:more )?(?:at|on))\s+)?(?:https?://)?(?:[\w-]+\.)+com(?:/\S*)?[\s.!]*"
+)
+
+
+def _is_site_notice(line: str) -> bool:
+    """True for site watermarks. Story text that merely mentions a webnovel
+    or a .com address must be kept."""
+    norm = normalize(line).strip()
+    return (
+        "freewebnovel" in norm
+        or re.search(r"webnovel\s*\.\s*com", norm) is not None
+        or _BARE_URL_LINE.fullmatch(norm) is not None
+    )
+
+
 def clean_text(text: str) -> str:
     lines = [line.strip() for line in text.splitlines()]
-    lines = [l for l in lines if "freewebnovel" not in normalize(l)]
-    lines = [l for l in lines if "webnovel" not in normalize(l)]
-    lines = [l for l in lines if not (len(l) < 30 and ".com" in normalize(l))]
+    lines = [l for l in lines if not _is_site_notice(l)]
     merged = []
     for line in lines:
         if not line:
@@ -565,9 +580,10 @@ def upsert_novel_meta(
     cover_url: str = "",
     source_url: str = "",
     tags: list[str] | None = None,
-) -> None:
+) -> dict:
     """
-    Merge-write docs/data/<slug>/meta.json.
+    Merge-write docs/data/<slug>/meta.json and return the merged result.
+    An empty `title` keeps the title already on file.
 
     `chapters` is a list of (num, title) tuples for the chapters being added.
     Existing chapters not in this batch are preserved.
@@ -582,7 +598,7 @@ def upsert_novel_meta(
         meta = {"slug": slug, "title": title, "chapters": []}
 
     meta["slug"]        = slug
-    meta["title"]       = title
+    meta["title"]       = title or meta.get("title") or slug.replace("-", " ").title()
     meta["lastUpdated"] = date.today().isoformat()
     if cover_url:
         meta["cover"] = cover_url
@@ -600,6 +616,7 @@ def upsert_novel_meta(
 
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
+    return meta
 
 
 def upsert_site_index(
@@ -766,22 +783,34 @@ def cloud_upload_json(blob_path: str, obj: dict) -> str:
     return cloud_upload(blob_path, data)
 
 
+class CloudReadError(RuntimeError):
+    """A Blob file could not be read, so we don't know whether it exists."""
+
+
+CLOUD_READ_BACKOFF = [2, 5]   # seconds to wait before each re-read
+
+
 def cloud_download_json(blob_path: str) -> dict | None:
     """
     Download a JSON file from Vercel Blob.
-    Returns the parsed dict, or None if the file does not exist (404).
+    Returns the parsed dict, or None only if the file does not exist (404).
+    Raises CloudReadError on any other failure: callers rewrite these files,
+    so treating a failed read as "missing" would overwrite good data.
     """
     base = _load_blob_base_url()
     if not base:
         return None
-    try:
-        resp = requests.get(f"{base}/{blob_path}", timeout=20)
-        if resp.status_code == 404:
-            return None
-        resp.raise_for_status()
-        return resp.json()
-    except Exception:
-        return None
+    for wait in [*CLOUD_READ_BACKOFF, None]:
+        try:
+            resp = requests.get(f"{base}/{blob_path}", timeout=20)
+            if resp.status_code == 404:
+                return None
+            resp.raise_for_status()
+            return resp.json()
+        except (requests.RequestException, ValueError) as e:
+            if wait is None:
+                raise CloudReadError(f"could not read {blob_path} from Vercel Blob: {e}") from e
+            time.sleep(wait)
 
 
 def cloud_export_chapter_json(slug: str, num: int, title: str, content: str) -> None:
@@ -800,15 +829,21 @@ def cloud_upsert_novel_meta(
     cover_url: str = "",
     source_url: str = "",
     tags: list[str] | None = None,
-) -> None:
+) -> dict | None:
     """
-    Merge-write data/<slug>/meta.json to Vercel Blob.
+    Merge-write data/<slug>/meta.json to Vercel Blob. Returns the merged
+    result, or None if Blob could not be read or written.
     Downloads the current Blob version first (if available) so existing
     chapters not in this batch are preserved — mirrors upsert_novel_meta().
     """
     blob_path = f"data/{slug}/meta.json"
 
-    meta = cloud_download_json(blob_path)
+    try:
+        meta = cloud_download_json(blob_path)
+    except CloudReadError as e:
+        print(f"  [cloud] Warning: {e}")
+        print(f"  [cloud] Left meta.json for {slug} unchanged to avoid overwriting it.")
+        return None
     if meta is None:
         local_path = os.path.join(SITE_DIR, "data", slug, "meta.json")
         if os.path.exists(local_path):
@@ -818,7 +853,7 @@ def cloud_upsert_novel_meta(
             meta = {"slug": slug, "title": title, "chapters": []}
 
     meta["slug"]        = slug
-    meta["title"]       = title
+    meta["title"]       = title or meta.get("title") or slug.replace("-", " ").title()
     meta["lastUpdated"] = date.today().isoformat()
     if cover_url:
         meta["cover"] = cover_url
@@ -838,6 +873,8 @@ def cloud_upsert_novel_meta(
         cloud_upload_json(blob_path, meta)
     except Exception as e:
         print(f"  [cloud] Warning: failed to upload meta.json for {slug}: {e}")
+        return None
+    return meta
 
 
 def cloud_upsert_index(
@@ -853,7 +890,12 @@ def cloud_upsert_index(
     """
     blob_path = "data/index.json"
 
-    index = cloud_download_json(blob_path)
+    try:
+        index = cloud_download_json(blob_path)
+    except CloudReadError as e:
+        print(f"  [cloud] Warning: {e}")
+        print(f"  [cloud] Left index.json unchanged to avoid overwriting it.")
+        return
     if index is None:
         local_path = os.path.join(SITE_DIR, "data", "index.json")
         if os.path.exists(local_path):
@@ -1048,7 +1090,7 @@ def _nf_clean_text(text: str) -> str:
         if not line:
             filtered.append("")
             continue
-        if len(line) < 15 and not line.endswith((".", "!", "?", "…", '"', "'")):
+        if len(line) < 15 and not line.endswith((".", "!", "?", "…", "—", '"', "'", "”", "’")):
             continue
         filtered.append(line)
     merged = []
@@ -1514,11 +1556,12 @@ def retry_failed_chapters(export_site: bool = True, cloud: bool = False) -> None
 
             # Update site meta with recovered chapters
             if export_site:
-                upsert_novel_meta(slug, novel_name,
-                                  [(n, t) for n, t, _ in recovered])
+                meta = upsert_novel_meta(slug, "", [(n, t) for n, t, _ in recovered])
+                upsert_site_index(slug, meta["title"], meta["totalChapters"])
             if cloud:
-                cloud_upsert_novel_meta(slug, novel_name,
-                                        [(n, t) for n, t, _ in recovered])
+                meta = cloud_upsert_novel_meta(slug, "", [(n, t) for n, t, _ in recovered])
+                if meta:
+                    cloud_upsert_index(slug, meta["title"], meta["totalChapters"])
 
     clear_failed_log()
     if still_failed:
@@ -1721,7 +1764,11 @@ def scrape_novel(
         # Explicit cloud-only: read prior state from Blob, not local disk.
         # This avoids the --cloud --no-site ambiguity where export_site=False
         # for two different reasons (user chose cloud-only vs just skipping HTML).
-        local_highest, next_vol_num = cloud_get_novel_state(slug)
+        try:
+            local_highest, next_vol_num = cloud_get_novel_state(slug)
+        except CloudReadError as e:
+            print(f"  [cloud] {e} — skipping this novel.")
+            return False
     else:
         local_highest, next_vol_num = get_local_novel_state(slug)
     if local_highest:
@@ -1834,18 +1881,22 @@ def scrape_novel(
     # ── update site index & meta ─────────────────────────────────
     if export_site:
         print(f"  Updating Ohara site data…")
-        upsert_novel_meta(slug, novel_name, all_ch_tuples,
-                          cover_url=cover_url, source_url=novel_url, tags=tags)
-        upsert_site_index(slug, novel_name, len(all_ch_tuples) + local_highest,
+        meta = upsert_novel_meta(slug, novel_name, all_ch_tuples,
+                                 cover_url=cover_url, source_url=novel_url, tags=tags)
+        upsert_site_index(slug, novel_name, meta["totalChapters"],
                           cover_url=cover_url, tags=tags)
     if cloud:
         print(f"  Uploading to Vercel Blob…")
-        cloud_upsert_novel_meta(slug, novel_name, all_ch_tuples,
-                                cover_url=cover_url, source_url=novel_url, tags=tags)
-        cloud_upsert_index(slug, novel_name, len(all_ch_tuples) + local_highest,
-                           cover_url=cover_url, tags=tags)
+        meta = cloud_upsert_novel_meta(slug, novel_name, all_ch_tuples,
+                                       cover_url=cover_url, source_url=novel_url, tags=tags)
+        if meta:
+            cloud_upsert_index(slug, novel_name, meta["totalChapters"],
+                               cover_url=cover_url, tags=tags)
         _save_blob_config()
-        print(f"  ✓ Cloud upload complete  ({_blob_base_url})")
+        if meta:
+            print(f"  ✓ Cloud upload complete  ({_blob_base_url})")
+        else:
+            print(f"  ⚠ Cloud chapter list not updated — run --upload-existing to sync it.")
 
     if export_site and html and all_ch_data:
         # ── generate static HTML pages (Safari Reader compatible) ─
@@ -1998,11 +2049,12 @@ def fetch_tags_for_all(auto_push: bool = False, cloud: bool = False) -> None:
                 with open(meta_path, encoding="utf-8") as f:
                     local_meta = json.load(f)
                 chapters_for_meta = [(c["num"], c["title"]) for c in local_meta.get("chapters", [])]
-            cloud_upsert_novel_meta(slug, novel_name, chapters_for_meta,
-                                    cover_url=cover_url, tags=tags)
-            total_ch = len(chapters_for_meta)
-            cloud_upsert_index(slug, novel_name, total_ch, cover_url=cover_url, tags=tags)
-            print(f"  [cloud] ✓ Tags synced to Vercel Blob")
+            merged = cloud_upsert_novel_meta(slug, novel_name, chapters_for_meta,
+                                             cover_url=cover_url, tags=tags)
+            if merged:
+                cloud_upsert_index(slug, novel_name, merged["totalChapters"],
+                                   cover_url=cover_url, tags=tags)
+                print(f"  [cloud] ✓ Tags synced to Vercel Blob")
 
         if auto_push:
             git_push_novel(slug, novel_name)
@@ -2078,7 +2130,12 @@ def cloud_delete_novel(slug: str) -> bool:
     if not BLOB_TOKEN:
         print("  [cloud] Cannot delete from Blob: BLOB_READ_WRITE_TOKEN not set.")
         return False
-    blob_index = cloud_download_json("data/index.json")
+    try:
+        blob_index = cloud_download_json("data/index.json")
+    except CloudReadError as e:
+        print(f"  [cloud] Warning: {e}")
+        print(f"  [cloud] {slug} was NOT removed from Blob — try again later.")
+        return False
     if not blob_index:
         return False
     original_count = len(blob_index.get("novels", []))
@@ -2326,7 +2383,11 @@ def update_all_local_novels(
 ) -> None:
     excluded_genres = excluded_genres or set()
     if cloud_only:
-        slugs = cloud_get_all_slugs()
+        try:
+            slugs = cloud_get_all_slugs()
+        except CloudReadError as e:
+            print(f"[cloud] {e} — skipping this update.")
+            return
         if not slugs:
             print("No novels found in Vercel Blob index — nothing to update.")
             return
@@ -2343,7 +2404,12 @@ def update_all_local_novels(
         novel_url  = url_for_slug(slug)
         print(f"[{idx}/{len(slugs)}] {slug}")
         if cloud_only:
-            local_highest, _ = cloud_get_novel_state(slug)
+            try:
+                local_highest, _ = cloud_get_novel_state(slug)
+            except CloudReadError as e:
+                print(f"  [cloud] {e} — skipping this novel.")
+                errors += 1
+                continue
         else:
             local_highest, _ = get_local_novel_state(slug)
         info  = get_novel_page_info(novel_url)
@@ -2417,7 +2483,11 @@ def _print_status(cloud: bool = False) -> None:
     novels = local_novels
 
     if cloud:
-        blob_index = cloud_download_json("data/index.json")
+        try:
+            blob_index = cloud_download_json("data/index.json")
+        except CloudReadError as e:
+            print(f"  [cloud] Warning: {e} — showing the local library only.")
+            blob_index = None
         if blob_index:
             blob_novels = blob_index.get("novels", [])
             # Merge by slug. Blob is treated as the source of truth for any
@@ -2877,4 +2947,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except CloudReadError as e:
+        sys.exit(f"Error: {e}")

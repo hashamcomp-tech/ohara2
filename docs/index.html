@@ -186,7 +186,7 @@
     try {
       const index = await loadIndex();
       allNovels = (index.novels || []).sort((a, b) =>
-        (a.lastUpdated || '').localeCompare(b.lastUpdated || '')
+        (b.lastUpdated || '').localeCompare(a.lastUpdated || '')
       );
       offlineSlugSet = new Set(await listOfflineSlugs());
 

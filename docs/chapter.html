@@ -180,13 +180,40 @@
     `;
   }
 
-  function appendChapterToDOM(ch) {
-    const container = document.getElementById('merged-chapters');
+  function appendChapterToDOM(num, ch) {
     const div = document.createElement('div');
-    div.id = `ch-${ch.num}`;
-    div.innerHTML = chapterHTML(ch);
-    container.appendChild(div);
-    if (ch.num > maxLoadedCh) maxLoadedCh = ch.num;
+    div.id = `ch-${num}`;
+    if (ch) div.innerHTML = chapterHTML(ch);
+    else    renderChapterError(div, num);
+    document.getElementById('merged-chapters').appendChild(div);
+    if (num > maxLoadedCh) maxLoadedCh = num;
+  }
+
+  // A chapter that failed to load keeps its place, with a way to retry it.
+  function renderChapterError(div, num) {
+    div.innerHTML = `
+      <div class="chapter-section-divider">Chapter ${num}</div>
+      <div class="state-error" role="alert">
+        Chapter ${num} could not be loaded.
+        <p><button class="nav-btn merge" type="button">Try again</button></p>
+      </div>`;
+    const btn = div.querySelector('button');
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Loading…';
+      try {
+        const ch = await loadChapter(slug, num);
+        div.innerHTML = chapterHTML(ch);
+        saveStartProgress();
+      } catch (e) {
+        renderChapterError(div, num);
+      }
+    });
+  }
+
+  function saveStartProgress() {
+    const entry = meta.chapters.find(c => c.num === startChNum);
+    saveProgress(slug, startChNum, (entry && entry.title) || `Chapter ${startChNum}`);
   }
 
   // ── URL sync — treat the merged range as one page ────────────
@@ -274,6 +301,7 @@
     try {
       meta = await loadNovelMeta(slug);
       const allNums = meta.chapters.map(c => c.num);
+      if (!allNums.includes(startChNum)) throw new Error(`There is no chapter ${startChNum}.`);
 
       // Breadcrumb & title (updated again by syncURL after loading)
       const bcNovel = document.getElementById('bc-novel');
@@ -291,9 +319,7 @@
       const results = await Promise.all(
         chaptersToLoad.map(n => loadChapter(slug, n).catch(() => null))
       );
-      for (const ch of results) {
-        if (ch) appendChapterToDOM(ch);
-      }
+      results.forEach((ch, i) => appendChapterToDOM(chaptersToLoad[i], ch));
 
       syncURL();
       updateNavButtons();
@@ -301,8 +327,7 @@
       applyFont();
 
       // Save reading progress
-      const firstCh = results.find(ch => ch);
-      if (firstCh) saveProgress(slug, startChNum, firstCh.title || `Chapter ${startChNum}`);
+      if (results.some(Boolean)) saveStartProgress();
     } catch (e) {
       document.getElementById('state-error').textContent =
         'Chapter not found or failed to load. ' + e.message;
