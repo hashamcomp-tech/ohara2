@@ -49,8 +49,13 @@
     }
     .font-btn:hover { border-color: var(--gold-dim); color: var(--ink); }
     .nav-col-left  { display: flex; justify-content: flex-start; }
-    .nav-col-mid   { display: flex; justify-content: center; }
+    .nav-col-mid   { display: flex; justify-content: center; gap: 8px; }
     .nav-col-right { display: flex; justify-content: flex-end; }
+    @media (max-width: 640px) {
+      /* Merge buttons get their own full-width row above Previous / Next */
+      .nav-col-mid { grid-column: 1 / -1; order: -1; }
+      .nav-col-mid .nav-btn { flex: 1; padding: 12px 8px; }
+    }
   </style>
 </head>
 <body>
@@ -108,7 +113,7 @@
         <div id="loading-merge"></div>
       </div>
 
-      <!-- Navigation: [Prev] [Merge Next 10] [Next] -->
+      <!-- Navigation: [Prev] [Merge Next 5] [Merge Next 10] [Next] -->
       <div class="chapter-nav">
         <div class="nav-col-left">
           <button class="nav-btn prev" id="btn-prev" disabled>
@@ -117,9 +122,8 @@
           </button>
         </div>
         <div class="nav-col-mid">
-          <button class="nav-btn merge" id="btn-merge">
-            ⊕ Merge Next 10
-          </button>
+          <button class="nav-btn merge" id="btn-merge-5">⊕ Merge Next 5</button>
+          <button class="nav-btn merge" id="btn-merge-10">⊕ Merge Next 10</button>
         </div>
         <div class="nav-col-right">
           <button class="nav-btn next" id="btn-next" disabled>
@@ -259,17 +263,18 @@
       document.getElementById('next-label').textContent = 'End';
     }
 
-    const btnMerge = document.getElementById('btn-merge');
     const canMerge = nextNum !== undefined;
-    btnMerge.disabled = !canMerge;
+    const lastIdx  = allNums.indexOf(maxLoadedCh);
+    for (const count of [5, 10]) {
+      const btn = document.getElementById(`btn-merge-${count}`);
+      btn.disabled = !canMerge;
+      // End of the next merge batch (up to `count` more chapters)
+      const mergeEnd = allNums[Math.min(lastIdx + count, allNums.length - 1)];
+      btn.onclick = () => go('chapter.html', { slug, ch: startChNum, end: mergeEnd });
+    }
     if (!canMerge) {
-      btnMerge.textContent = '✓ All loaded';
-    } else {
-      // Compute the end of the next merge batch (up to 10 more chapters)
-      const nextIdx  = allNums.indexOf(maxLoadedCh) + 1;
-      const mergeEnd = allNums[Math.min(nextIdx + 9, allNums.length - 1)];
-      btnMerge.onclick = () => go('chapter.html', { slug, ch: startChNum, end: mergeEnd });
-      btnMerge.textContent = '⊕ Merge Next 10';
+      document.getElementById('btn-merge-5').classList.add('hidden');
+      document.getElementById('btn-merge-10').textContent = '✓ All loaded';
     }
 
     // Progress shows range of loaded chapters

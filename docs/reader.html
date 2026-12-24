@@ -77,7 +77,7 @@
     nav a { color: var(--gold); text-decoration: none; }
     nav a:hover { text-decoration: underline; }
     .nav-right { text-align: right; }
-    .nav-mid { text-align: center; }
+    .nav-mid { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
     .btn-merge {
       background: rgba(138,106,26,.12);
       border: 1px solid var(--gold);
@@ -97,6 +97,12 @@
     .btn-merge.disabled {
       opacity: .35;
       pointer-events: none;
+    }
+    @media (max-width: 640px) {
+      /* Merge buttons get their own row above Previous / Next */
+      nav { grid-template-columns: 1fr 1fr; }
+      .nav-mid { grid-column: 1 / -1; order: -1; flex-wrap: nowrap; }
+      .btn-merge { padding: 10px 12px; }
     }
   </style>
 </head>
@@ -186,10 +192,11 @@
       // Build navigation
       const prevNum  = allNums[allNums.indexOf(startCh) - 1];
       const nextNum  = allNums[allNums.indexOf(lastNum) + 1];
-      // "Merge next 10" lands on same startCh but with end extended by 10
-      const mergeEnd = nextNum != null
-        ? allNums[Math.min(allNums.indexOf(lastNum) + 10, allNums.length - 1)]
-        : null;
+      // "Merge next N" lands on same startCh but with end extended by N
+      const mergeLinkFor = count => {
+        const end = allNums[Math.min(allNums.indexOf(lastNum) + count, allNums.length - 1)];
+        return `<a class="btn-merge" href="reader.html?slug=${encodeURIComponent(slug)}&ch=${startCh}&end=${end}">\u2295 Merge Next ${count}</a>`;
+      };
 
       const prevLink = prevNum != null
         ? `<a href="reader.html?slug=${encodeURIComponent(slug)}&ch=${prevNum}">\u2190 Ch ${prevNum}</a>`
@@ -197,8 +204,8 @@
       const nextLink = nextNum != null
         ? `<a href="reader.html?slug=${encodeURIComponent(slug)}&ch=${nextNum}">Ch ${nextNum} \u2192</a>`
         : '';
-      const mergeLink = mergeEnd != null && mergeEnd !== lastNum
-        ? `<a class="btn-merge" href="reader.html?slug=${encodeURIComponent(slug)}&ch=${startCh}&end=${mergeEnd}">\u2295 Merge Next 10</a>`
+      const mergeLink = nextNum != null
+        ? mergeLinkFor(5) + mergeLinkFor(10)
         : `<span class="btn-merge disabled">\u2713 All loaded</span>`;
 
       document.getElementById('nav-prev').innerHTML  = prevLink;
