@@ -228,7 +228,7 @@ __pycache__/
 | Content Filter| Password-protected filter to lock/unlock specific novel visibility |
 | Chapter list | Paginated list (100 per page) |
 | Previous / Next | Navigate between chapters |
-| Merge Next 10 | Load and append the next 10 chapters inline without leaving the page |
+| Merge Next 5 / 10 | Load and append the next 5 or 10 chapters inline without leaving the page |
 | Font size | A− / A+ controls saved to localStorage |
 | Dark theme | Easy on the eyes for long reading sessions |
 

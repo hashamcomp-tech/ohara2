@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths: ['*.py', 'tests/**', '.github/workflows/tests.yml']
+  pull_request:
+    paths: ['*.py', 'tests/**', '.github/workflows/tests.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # Skip docs/: the novel data is large and the tests don't use it.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests beautifulsoup4 ebooklib python-dotenv
+      - run: python -m unittest discover tests
