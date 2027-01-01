@@ -4,7 +4,7 @@
    separately via IndexedDB in app.js (see saveNovelOffline).
 */
 
-const CACHE_NAME = 'ohara-shell-v7';
+const CACHE_NAME = 'ohara-shell-v8';
 
 const SHELL_FILES = [
   'index.html',
@@ -29,11 +29,36 @@ const CDN_FILES = [
   'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js',
 ];
 
+const SHELL_TYPES = {
+  html: 'text/html; charset=utf-8',
+  css:  'text/css; charset=utf-8',
+  js:   'text/javascript; charset=utf-8',
+};
+
+// Fetches a shell file and saves it. A page that reaches the browser without
+// its type is downloaded as a file instead of opened, so only complete
+// responses are saved, and always with the type set here.
+async function refreshShell(filename) {
+  const res = await fetch(filename, { cache: 'no-cache' });
+  if (res.status !== 200) return res;
+  const body = await res.blob();
+  if (!body.size) throw new Error(`${filename} came back empty`);
+  const page = new Response(body, {
+    headers: { 'Content-Type': SHELL_TYPES[filename.split('.').pop()] },
+  });
+  const cache = await caches.open(CACHE_NAME);
+  await cache.put(filename, page.clone()).catch(() => {}); // storage full: still show the page
+  return page;
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll([...SHELL_FILES, ...CDN_FILES]))
-      .then(() => self.skipWaiting())
+    Promise.all([
+      caches.open(CACHE_NAME).then((cache) => cache.addAll(CDN_FILES)),
+      ...SHELL_FILES.map((f) => refreshShell(f).then((res) => {
+        if (!res.ok) throw new Error(`${f}: ${res.status}`);
+      })),
+    ]).then(() => self.skipWaiting())
   );
 });
 
@@ -75,28 +100,25 @@ self.addEventListener('fetch', (event) => {
   // ── Local shell files — stale-while-revalidate ──────────────
   if (url.origin !== location.origin) return;
 
-  const filename = url.pathname.split('/').pop() || 'index.html';
+  const folder = new URL('./', location.href).pathname;
+  const filename = url.pathname.slice(folder.length) || 'index.html';
   if (!SHELL_FILES.includes(filename)) return; // let data requests pass through normally
 
-  // ignoreSearch: true — chapter.html?slug=...&ch=2 must still match
-  // the cached 'chapter.html' entry, which has no query string.
+  // Saved under the bare file name, so chapter.html?slug=...&ch=2 finds 'chapter.html'.
+  const fresh = refreshShell(filename);
+  event.waitUntil(fresh.catch(() => {}));
   event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((cached) => {
-      const networkFetch = fetch(req)
-        .then((res) => {
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, res.clone()));
-          return res;
-        })
-        .catch(() => cached || new Response(
-          '<!DOCTYPE html><html><body style="background:#111010;color:#e9e4da;' +
-          'font-family:Georgia,serif;text-align:center;padding:80px 24px">' +
-          '<h1>You\u2019re offline</h1>' +
-          '<p>This page hasn\u2019t been cached yet. Connect once so Ohara can save it for offline use.</p>' +
-          '</body></html>',
-          { status: 200, headers: { 'Content-Type': 'text/html' } }
-        ));
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.match(filename))
+      .then((cached) => cached || fresh)
       // Always resolve to a real Response — never undefined, which Safari rejects.
-      return cached || networkFetch;
-    })
+      .catch(() => new Response(
+        '<!DOCTYPE html><html><body style="background:#111010;color:#e9e4da;' +
+        'font-family:Georgia,serif;text-align:center;padding:80px 24px">' +
+        '<h1>You\u2019re offline</h1>' +
+        '<p>This page hasn\u2019t been cached yet. Connect once so Ohara can save it for offline use.</p>' +
+        '</body></html>',
+        { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+      ))
   );
 });
