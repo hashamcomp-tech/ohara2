@@ -4,7 +4,7 @@
    separately via IndexedDB in app.js (see saveNovelOffline).
 */
 
-const CACHE_NAME = 'ohara-shell-v4';
+const CACHE_NAME = 'ohara-shell-v5';
 
 const SHELL_FILES = [
   'index.html',
