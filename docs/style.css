@@ -737,7 +737,36 @@ img { display: block; max-width: 100%; }
 .art-msg { position: sticky; top: 70px; z-index: 5; margin: 12px 0 0; padding: 10px 14px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r); }
 .art-novel { padding: 28px 0; }
 .art-novel + .art-novel { border-top: 1px solid var(--border); }
-.art-novel h2 { font-size: 1.15rem; margin-bottom: 12px; }
+.art-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.art-novel h2 { font-size: 1.15rem; }
+.art-shuffle { display: flex; align-items: center; gap: 10px; padding: 6px 0; color: var(--ink-dim); font-size: .9rem; cursor: pointer; }
+.art-shuffle input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--bg-hover);
+  cursor: pointer;
+  transition: background .15s;
+}
+.art-shuffle input::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ink-dim);
+  transition: transform .15s;
+}
+.art-shuffle input:checked { background: var(--gold); border-color: var(--gold); }
+.art-shuffle input:checked::before { transform: translateX(18px); background: var(--bg); }
+.art-shuffle input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 #novels.busy { opacity: .6; pointer-events: none; }
 .art-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px; align-items: start; margin-top: 12px; }
 .art-pick { position: relative; cursor: crosshair; background: var(--bg-hover); min-height: 120px; border-radius: 4px; overflow: hidden; }

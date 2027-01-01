@@ -9,6 +9,8 @@
 
 const HERO_NOVELS = ['shadow-slave', 'reverend-insanity', 'lord-of-the-mysteries'];
 
+// The list maps each novel to its pictures. `shuffle` maps a novel to true when
+// its pictures show in random order.
 // A picture is { src } (bundled) or { id } (uploaded), plus `focus`: the point
 // that stays in view when the picture is cropped, as a CSS object-position.
 const HERO_DEFAULT_ART = {

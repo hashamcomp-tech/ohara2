@@ -176,7 +176,8 @@
     try {
       const art = await loadHeroArt();
       if (JSON.stringify(art) === JSON.stringify(heroArt)) return;
-      heroArt = art;
+      heroArt   = art;
+      heroOrder = {};
       if (allNovels.length) buildHero();
     } catch (e) { console.warn('[ohara] fan art not refreshed:', e); }
   }
@@ -315,13 +316,30 @@
   let heroNovels = [];
   let heroSlug   = null;
   let heroTurn   = {};    // novel → which of its pictures is up
+  let heroOrder  = {};    // shuffled novel → its picture order for this round
   let heroMoved  = false; // true once the first novel has given way to another
   let heroDraw   = 0;     // counts draws, so a slow picture can't replace a newer one
   let heroTimer;
 
   const picOf = slug => {
     const pics = heroArt[slug] || [];
-    return pics[(heroTurn[slug] || 0) % pics.length];
+    const turn = heroTurn[slug] || 0;
+    const at   = turn % pics.length;
+    if (!heroArt.shuffle?.[slug] || pics.length < 2) return pics[at];
+
+    // A new random order each round, so every picture shows once before any repeats
+    const round = Math.floor(turn / pics.length);
+    if (heroOrder[slug]?.round !== round) {
+      const last  = heroOrder[slug]?.order.at(-1);
+      const order = pics.map((_, i) => i);
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      if (order[0] === last) order.push(order.shift()); // not the same picture twice in a row
+      heroOrder[slug] = { round, order };
+    }
+    return pics[heroOrder[slug].order[at]];
   };
   const novelAfter = slug => {
     const i = heroNovels.findIndex(n => n.slug === slug);
