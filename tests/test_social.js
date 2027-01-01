@@ -107,6 +107,19 @@ test('each friend picks a novel and sees the other\'s chapter in theirs only', a
   assert.equal(now.chapter, 40, 'a novel already started keeps its place');
 });
 
+test('while reading your pick, you see the friends in its lounges', async () => {
+  const { ann, bob, id } = await lounge();
+  assert.equal((await ann.loungeReaders('shadow-slave')).length, 0, 'not before they join');
+  await bob.joinLounge(id);
+  await bob.pickNovel({ id }, 'super-gene');
+  const [seen, ...more] = await ann.loungeReaders('shadow-slave');
+  assert.equal(more.length, 0);
+  assert.equal(seen.lounge, id);
+  assert.equal(seen.name, bob.uid);
+  assert.equal(seen.novel, 'super-gene');
+  assert.equal((await ann.loungeReaders('super-gene')).length, 0, 'not in a novel you did not pick');
+});
+
 test('a lounge from before, with one shared novel, still works', async () => {
   const { ann, bob, friend } = await pair();
   const id = await ann.startLounge(friend);
