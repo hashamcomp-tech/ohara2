@@ -320,7 +320,7 @@
   });
 
   // ── Hero ─────────────────────────────────────────────────────
-  // The novels in HERO_NOVELS (hero-art.js) take turns. Each turn shows one
+  // The novels switched on in manage-art.html take turns. Each turn shows one
   // picture, and the next turn of that novel shows its next one. Without
   // pictures, a novel shows its cover's colours, blurred.
   const HERO_MS = 6000;
@@ -363,7 +363,7 @@
 
   function buildHero() {
     const readAt = n => (getProgress(n.slug) || {}).timestamp || 0;
-    heroNovels = HERO_NOVELS
+    heroNovels = heroShown(heroArt)
       .map(slug => allNovels.find(n => n.slug === slug))
       .filter(n => n && !isBlocked(n));
     // Open on the one you read last, and keep the rest in order
@@ -376,6 +376,17 @@
 
     const keep = heroMoved && heroNovels.some(n => n.slug === heroSlug);
     if (heroNovels.length) showHero(keep ? heroSlug : heroNovels[0].slug);
+    else {
+      clearTimeout(heroTimer);
+      heroSlug = null;
+      heroDraw++; // drop a picture that is still loading
+    }
+    toggleHero();
+  }
+
+  // The hero steps aside while you search or browse a genre
+  function toggleHero() {
+    heroEl.hidden = !!(searchQuery || activeGenre || !heroNovels.length);
   }
 
   function showHero(slug) {
@@ -471,8 +482,7 @@
   function applyFilters(jump = true) {
     if (jump) currentPage = 0;
 
-    // The hero steps aside while you search or browse a genre
-    heroEl.hidden = !!(searchQuery || activeGenre || !heroNovels.length);
+    toggleHero();
     document.getElementById('library-title').textContent =
       activeGenre ? genreNames.get(activeGenre) : 'Your library';
     document.getElementById('genre-clear').classList.toggle('hidden', !activeGenre);
