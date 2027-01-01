@@ -88,7 +88,7 @@
     <img class="hero-backdrop" id="hero-backdrop" alt="">
     <div class="container hero-inner">
       <div class="hero-copy" id="hero-copy"></div>
-      <div class="hero-shelf" id="hero-shelf"></div>
+      <div class="hero-dots" id="hero-dots"></div>
     </div>
   </section>
 
@@ -293,27 +293,35 @@
   });
 
   // ── Hero ─────────────────────────────────────────────────────
-  // The novel you read last comes first, then the latest updates.
-  const HERO_COUNT = 5;
+  // The novels on show. To add fan art, save a wide image (about 2400 × 1000)
+  // in docs/art/ and name it here: { slug: 'shadow-slave', art: 'art/shadow-slave.webp' }
+  // `focus` is the part to keep in view when the image is cropped, e.g. '70% 30%'.
+  // Without art, the hero shows the cover's colours, blurred.
+  const HERO = [
+    { slug: 'shadow-slave',          art: '', focus: '' },
+    { slug: 'reverend-insanity',     art: '', focus: '' },
+    { slug: 'lord-of-the-mysteries', art: '', focus: '' },
+  ];
   const HERO_MS    = 8000;
   const heroEl     = document.getElementById('hero');
   let heroNovels = [];
   let heroSlug   = null;
-  let heroPicked = false; // once you choose a cover, stop rotating
+  let heroPicked = false; // once you choose a novel, stop rotating
 
   const coverOf = n => offlineCoverURLs[n.slug] || n.cover || '';
 
   function buildHero() {
-    const visible = allNovels.filter(n => !isBlocked(n));
-    const lastRead = visible
-      .filter(n => getProgress(n.slug))
-      .sort((a, b) => (getProgress(b.slug).timestamp || 0) - (getProgress(a.slug).timestamp || 0))[0];
-    heroNovels = [...new Set([lastRead, ...visible])].filter(Boolean).slice(0, HERO_COUNT);
+    const readAt = n => (getProgress(n.slug) || {}).timestamp || 0;
+    heroNovels = HERO
+      .map(h => allNovels.find(n => n.slug === h.slug))
+      .filter(n => n && !isBlocked(n));
+    // Open on the one you read last, and keep the rest in order
+    const last = [...heroNovels].sort((a, b) => readAt(b) - readAt(a))[0];
+    if (last && readAt(last)) heroNovels = [last, ...heroNovels.filter(n => n !== last)];
 
-    document.getElementById('hero-shelf').innerHTML = heroNovels.map(n => `
-      <button type="button" class="hero-book" data-slug="${esc(n.slug)}" aria-label="Show ${esc(n.title)}">
-        ${coverOf(n) ? `<img src="${esc(coverOf(n))}" alt="" onerror="this.replaceWith('📖')">` : '📖'}
-      </button>`).join('');
+    document.getElementById('hero-dots').innerHTML = heroNovels.length < 2 ? '' : heroNovels.map(n =>
+      `<button type="button" class="hero-dot" data-slug="${esc(n.slug)}" aria-label="Show ${esc(n.title)}" title="${esc(n.title)}"></button>`
+    ).join('');
 
     const keep = heroPicked && heroNovels.some(n => n.slug === heroSlug);
     if (heroNovels.length) showHero(keep ? heroSlug : heroNovels[0].slug);
@@ -323,32 +331,35 @@
     heroSlug = slug;
     const n    = heroNovels.find(x => x.slug === slug);
     const prog = getProgress(slug);
-    const src  = coverOf(n);
+    const { art, focus } = HERO.find(h => h.slug === slug);
 
     const backdrop = document.getElementById('hero-backdrop');
-    backdrop.hidden = !src;
-    if (src) backdrop.src = src;
+    const show = (src, isArt) => {
+      backdrop.hidden = !src;
+      backdrop.classList.toggle('art', isArt);
+      backdrop.style.objectPosition = isArt ? focus : '';
+      backdrop.onerror = isArt ? () => show(coverOf(n), false) : () => { backdrop.hidden = true; };
+      if (src) backdrop.src = src;
+    };
+    show(art || coverOf(n), !!art);
 
     const q = encodeURIComponent(slug);
     document.getElementById('hero-copy').innerHTML = `
       <h2 class="hero-title">${esc(n.title)}</h2>
-      <p class="hero-meta">${prog
-        ? `You're on chapter ${Number(prog.chapter).toLocaleString()} of ${(n.totalChapters || 0).toLocaleString()}`
-        : `${(n.totalChapters || 0).toLocaleString()} chapters${n.lastUpdated ? `, updated ${esc(n.lastUpdated)}` : ''}`}</p>
       <div class="hero-actions">
         <a class="btn-start" href="chapter.html?slug=${q}&ch=${prog ? encodeURIComponent(prog.chapter) : 1}">${prog ? 'Continue reading' : 'Start reading'}</a>
         <a class="btn-continue" href="novel.html?slug=${q}">All chapters</a>
       </div>`;
 
-    document.querySelectorAll('.hero-book').forEach(b =>
+    document.querySelectorAll('.hero-dot').forEach(b =>
       b.setAttribute('aria-pressed', b.dataset.slug === slug));
   }
 
-  document.getElementById('hero-shelf').addEventListener('click', e => {
-    const book = e.target.closest('.hero-book');
-    if (!book) return;
+  document.getElementById('hero-dots').addEventListener('click', e => {
+    const dot = e.target.closest('.hero-dot');
+    if (!dot) return;
     heroPicked = true;
-    showHero(book.dataset.slug);
+    showHero(dot.dataset.slug);
   });
 
   setInterval(() => {

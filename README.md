@@ -224,7 +224,7 @@ __pycache__/
 | Feature | Detail |
 |---------|--------|
 | Novel grid | Cover image, chapter count, last updated |
-| Hero | The novel you read last, then the latest updates |
+| Hero | Three featured novels, with fan art. Set them in the `HERO` list in `docs/index.html` |
 | Genre menu | Browse the library by genre |
 | Profile page | See your email, change your name or password, sign out |
 | Live search | Filter novels by name instantly |
