@@ -116,6 +116,8 @@ function saveRating(slug, rating) {
   const all = JSON.parse(localStorage.getItem('ohara-ratings') || '{}');
   all[slug] = rating;
   localStorage.setItem('ohara-ratings', JSON.stringify(all));
+  localStorage.setItem('ohara-ratings-unsent',
+    JSON.stringify({ ..._readStore('ohara-ratings-unsent'), [slug]: 1 }));
   _scheduleSyncToCloud();
 }
 
@@ -142,58 +144,103 @@ function rateNovel(slug, rating) {
   if (container) container.innerHTML = starsHTML(slug, newRating);
 }
 
-// ── Cloud sync (Vercel Blob via /api/progress) ───────────────
+// ── Cloud sync (Firestore) ───────────────────────────────────
+// The project's database is named "default", not "(default)". The compat SDK
+// can only open "(default)", so this talks to Firestore's REST API instead.
+const _FS_DOCS = `projects/${typeof firebaseConfig === 'undefined' ? '' : firebaseConfig.projectId}/databases/default/documents`;
 let _syncTimer = null;
 const _SYNC_DEBOUNCE_MS = 3000;
+
+function _readStore(key) {
+  try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { return {}; }
+}
 
 function _scheduleSyncToCloud() {
   if (!navigator.onLine) return;
   if (_syncTimer) clearTimeout(_syncTimer);
-  _syncTimer = setTimeout(_pushToCloud, _SYNC_DEBOUNCE_MS);
+  _syncTimer = setTimeout(pullFromCloud, _SYNC_DEBOUNCE_MS);
 }
 
-async function _pushToCloud() {
-  const user = auth.currentUser;
-  if (!user || !navigator.onLine) return;
-  try {
-    const progress = getAllProgress();
-    const ratings = JSON.parse(localStorage.getItem('ohara-ratings') || '{}');
-    
-    // Push directly to Firestore
-    await db.collection('users').doc(user.uid).set({
-      progress,
-      ratings
-    }, { merge: true });
-  } catch (e) { console.warn('[ohara] cloud push failed:', e); }
+function _toFirestore(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  return { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, _toFirestore(x)])) } };
 }
 
-async function pullFromCloud() {
-  const user = auth.currentUser;
-  if (!user || !navigator.onLine) return;
-  try {
-    const doc = await db.collection('users').doc(user.uid).get();
-    if (!doc.exists) return;
-    const cloud = doc.data();
+function _fromFirestore(v) {
+  if ('mapValue' in v) return Object.fromEntries(
+    Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, _fromFirestore(x)]));
+  if ('integerValue' in v) return Number(v.integerValue);
+  return Object.values(v)[0];
+}
 
-    // Merge progress — latest timestamp wins per novel
-    const local = getAllProgress();
-    const merged = { ...local };
-    for (const [slug, entry] of Object.entries(cloud.progress || {})) {
-      const cur = merged[slug];
-      if (!cur || (entry.timestamp || 0) > (cur.timestamp || 0)) {
-        merged[slug] = entry;
-      }
+// Two people can share a browser. Park the previous reader's data and load this
+// one's, so one account's history is never uploaded to another.
+function _claimLocalData(uid) {
+  const owner = localStorage.getItem('ohara-owner');
+  if (owner && owner !== uid) {
+    for (const key of ['ohara-progress', 'ohara-ratings', 'ohara-ratings-unsent']) {
+      localStorage.setItem(`${key}:${owner}`, localStorage.getItem(key) || '{}');
+      localStorage.setItem(key, localStorage.getItem(`${key}:${uid}`) || '{}');
+      localStorage.removeItem(`${key}:${uid}`);
     }
-    localStorage.setItem('ohara-progress', JSON.stringify(merged));
+  }
+  localStorage.setItem('ohara-owner', uid);
+}
 
-    // Merge ratings — cloud wins on conflict
-    const localRatings = JSON.parse(localStorage.getItem('ohara-ratings') || '{}');
-    const mergedRatings = { ...localRatings, ...(cloud.ratings || {}) };
-    localStorage.setItem('ohara-ratings', JSON.stringify(mergedRatings));
+// Read the account's saved data, merge it with this browser's, and write back
+// only the entries that changed.
+async function pullFromCloud() {
+  const user = typeof auth === 'undefined' ? null : auth.currentUser;
+  if (!user || !navigator.onLine) return;
+  try {
+    _claimLocalData(user.uid);
+    const name = `${_FS_DOCS}/users/${user.uid}`;
+    const api = 'https://firestore.googleapis.com/v1/';
+    const headers = { Authorization: `Bearer ${await user.getIdToken()}` };
 
-    // Push merged result back so cloud has the full picture
-    _scheduleSyncToCloud();
-  } catch (e) { console.warn('[ohara] cloud pull failed:', e); }
+    const res = await fetch(api + name, { headers });
+    if (!res.ok && res.status !== 404) throw new Error(`read ${res.status}`);
+    const cloud = res.ok ? _fromFirestore({ mapValue: { fields: (await res.json()).fields } }) : {};
+    const cloudProgress = cloud.progress || {}, cloudRatings = cloud.ratings || {};
+
+    // Read local data only now: it may have changed while the request ran.
+    const progress = getAllProgress(), ratings = _readStore('ohara-ratings');
+    const unsent = _readStore('ohara-ratings-unsent');
+    const send = { progress: {}, ratings: {} };
+
+    // Progress: the latest timestamp wins per novel
+    for (const slug of new Set([...Object.keys(progress), ...Object.keys(cloudProgress)])) {
+      const mine = progress[slug], theirs = cloudProgress[slug];
+      if (!mine || (theirs && (theirs.timestamp || 0) > (mine.timestamp || 0))) progress[slug] = theirs;
+      else if (!theirs || (mine.timestamp || 0) > (theirs.timestamp || 0)) send.progress[slug] = mine;
+    }
+    // Ratings: the cloud wins, except for ones changed here and not sent yet
+    for (const slug of new Set([...Object.keys(ratings), ...Object.keys(cloudRatings)])) {
+      if (slug in cloudRatings && !(slug in unsent)) ratings[slug] = cloudRatings[slug];
+      else if (ratings[slug] !== cloudRatings[slug]) send.ratings[slug] = ratings[slug];
+    }
+    localStorage.setItem('ohara-progress', JSON.stringify(progress));
+    localStorage.setItem('ohara-ratings', JSON.stringify(ratings));
+
+    const fieldPaths = Object.entries(send).flatMap(([field, entries]) =>
+      Object.keys(entries).map(slug => `${field}.\`${slug.replace(/[\\\`]/g, '\\$&')}\``));
+    if (fieldPaths.length) {
+      const write = { update: { name, fields: _toFirestore(send).mapValue.fields }, updateMask: { fieldPaths } };
+      const put = await fetch(`${api}${_FS_DOCS}:commit`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ writes: [write] }),
+      });
+      if (!put.ok) throw new Error(`write ${put.status}`);
+    }
+    // Keep a mark if that rating changed again while sending
+    const now = _readStore('ohara-ratings'), left = _readStore('ohara-ratings-unsent');
+    for (const slug of Object.keys(unsent)) if (now[slug] === ratings[slug]) delete left[slug];
+    localStorage.setItem('ohara-ratings-unsent', JSON.stringify(left));
+  } catch (e) { console.warn('[ohara] cloud sync failed:', e); }
 }
 
 // ── Network fetch ────────────────────────────────────────────
