@@ -76,6 +76,9 @@
     <div class="header-tools">
       <button type="button" class="icon-btn" id="btn-filter" onclick="toggleContentFilter()"></button>
       <input class="search-input header-search" type="search" id="search" placeholder="Search" aria-label="Search novels" autocomplete="off">
+      <a class="icon-btn" id="btn-friends" href="friends.html" aria-label="Friends" title="Friends">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.4c2.1.8 3.5 2.8 3.5 5.6"/></svg>
+      </a>
       <a class="avatar" id="avatar" href="profile.html" aria-label="Your profile" title="Your profile">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
       </a>
@@ -123,9 +126,9 @@
 <script src="firebase-config.js"></script>
 <script src="app.js"></script>
 <script src="hero-art.js"></script>
+<script src="social.js"></script>
 <script>
   const PER_PAGE    = 50;
-  const BLOCKED_TAGS = ['adult', 'smut', 'harem', 'ecchi', 'erotic', 'r-18', 'r18', 'sexual content', 'nsfw', '18+', '18plus', 'josei'];
 
   let allNovels      = [];   // full list, never mutated
   let filteredNovels = [];   // result after search + tag + content filter
@@ -168,8 +171,18 @@
 
   function isBlocked(n) {
     if (!contentFilterOn) return false;
-    const tags = (n.tags || []).map(t => t.toLowerCase());
-    return BLOCKED_TAGS.some(b => tags.includes(b));
+    return hasBlockedTag(n);
+  }
+
+  // A dot on the friends button when a request or a lounge invitation is waiting
+  async function markFriendsButton() {
+    try {
+      if (!await countWaiting()) return;
+      const btn = document.getElementById('btn-friends');
+      btn.classList.add('waiting');
+      btn.title = 'Friends: something is waiting for you';
+      btn.setAttribute('aria-label', btn.title);
+    } catch (e) { /* no dot */ }
   }
 
   async function refreshHeroArt() {
@@ -188,6 +201,7 @@
     renderAvatar(document.getElementById('avatar'), user);
 
     refreshHeroArt();
+    markFriendsButton();
 
     // Fetch cloud progress in background so it doesn't block the UI
     pullFromCloud().then(() => {

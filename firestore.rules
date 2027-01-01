@@ -22,6 +22,91 @@ service cloud.firestore {
       allow get: if signedIn() && request.auth.uid == uid;
     }
 
+    // ── Friends and lounges ──
+    function me() { return request.auth.uid; }
+
+    // The name friends see. Account IDs can't be listed or guessed.
+    match /people/{uid} {
+      allow get: if signedIn();
+      allow create, update: if signedIn() && me() == uid
+        && request.resource.data.keys().hasOnly(['name'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 60;
+      allow delete: if signedIn() && me() == uid;
+    }
+
+    // Friend codes. Whoever has a code can ask its owner to be friends.
+    // Codes can be looked up one at a time, never listed.
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow list: if signedIn() && resource.data.uid == me();
+      allow create: if signedIn() && code.matches('[A-Z2-9]{8}')
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == me();
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+
+    // One document per pair, named <lower uid>_<higher uid>. Only the two of
+    // them can see it. The sender must hold the other person's code, and only
+    // the other person can accept.
+    match /friends/{pair} {
+      allow read: if signedIn() && me() in resource.data.users;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['users', 'from', 'accepted', 'code', 'at'])
+        && request.resource.data.users.size() == 2
+        && request.resource.data.users[0] < request.resource.data.users[1]
+        && pair == request.resource.data.users[0] + '_' + request.resource.data.users[1]
+        && me() in request.resource.data.users
+        && request.resource.data.from == me()
+        && request.resource.data.accepted == false
+        && request.resource.data.at is int
+        && request.resource.data.code is string
+        && request.resource.data.users.hasAll(
+             [me(), get(/databases/$(database)/documents/codes/$(request.resource.data.code)).data.uid])
+        && get(/databases/$(database)/documents/codes/$(request.resource.data.code)).data.uid != me();
+      allow update: if signedIn() && me() in resource.data.users && me() != resource.data.from
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['accepted'])
+        && request.resource.data.accepted == true;
+      allow delete: if signedIn() && me() in resource.data.users;
+    }
+
+    // A lounge is two friends and one novel. Each of them writes only their own
+    // place in it; nobody can read the other's full record in `users`.
+    match /lounges/{id} {
+      function areFriends(users) {
+        return get(/databases/$(database)/documents/friends/$(users[0] + '_' + users[1])).data.accepted == true;
+      }
+      function validPlace(p) {
+        return p.keys().hasOnly(['novel', 'chapter', 'title', 'at'])
+          && p.novel is string && p.chapter is number && p.title is string
+          && p.title.size() <= 300 && p.at is int;
+      }
+      function validNovel(novel) { return novel is string && novel.size() <= 200; }
+
+      allow read: if signedIn() && me() in resource.data.users;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['users', 'from', 'joined', 'novel', 'progress', 'at'])
+        && request.resource.data.users.size() == 2
+        && me() in request.resource.data.users
+        && request.resource.data.from == me()
+        && request.resource.data.joined == false
+        && validNovel(request.resource.data.novel)
+        && request.resource.data.progress.size() == 0
+        && request.resource.data.at is int
+        && areFriends(request.resource.data.users);
+      allow update: if signedIn() && me() in resource.data.users
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joined', 'novel', 'progress'])
+        // Only the invited friend can join, and has to join before anything else
+        && (request.resource.data.joined == resource.data.joined
+            || (me() != resource.data.from && request.resource.data.joined == true))
+        && (request.resource.data.joined == true || me() == resource.data.from)
+        && validNovel(request.resource.data.novel)
+        && request.resource.data.progress.diff(resource.data.progress).affectedKeys().hasOnly([me()])
+        && (!(me() in request.resource.data.progress) || validPlace(request.resource.data.progress[me()]));
+      allow delete: if signedIn() && me() in resource.data.users;
+    }
+
     // Home page fan art: every reader sees it, only an owner changes it.
     match /site/hero {
       allow get: if signedIn();

@@ -247,7 +247,8 @@
   auth.onAuthStateChanged(user => {
     if (user) {
       localStorage.setItem('ohara-auth-ok', 'true');
-      window.location.replace('index.html');
+      // A friend's invite link sends signed-out visitors here first
+      window.location.replace(sessionStorage.getItem('ohara-add') ? 'friends.html' : 'index.html');
     }
   });
 
