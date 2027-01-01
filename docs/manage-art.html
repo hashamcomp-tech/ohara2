@@ -35,6 +35,7 @@
       <h1>Fan art</h1>
       <p>These pictures rotate at the top of the home page. Changes save right away, for every reader.</p>
       <p>Pictures are cropped to fit. Click the part of a picture that should always stay in view.</p>
+      <p>Pictures show in the order below. Turn on Shuffle to show a novel's pictures in random order.</p>
     </div>
     <p class="form-msg art-msg" id="msg" role="status"></p>
     <div id="novels"></div>
@@ -68,7 +69,13 @@
       const title = esc(titles[slug] || slug);
       return `
       <section class="art-novel" data-slug="${esc(slug)}">
-        <h2>${title}</h2>
+        <div class="art-title">
+          <h2>${title}</h2>
+          <label class="art-shuffle">
+            <input type="checkbox" role="switch" aria-label="Shuffle ${title}" ${art.shuffle?.[slug] ? 'checked' : ''}>
+            <span>Shuffle</span>
+          </label>
+        </div>
         ${pics.length ? '' : `<p class="art-none">No pictures yet. The home page shows the cover's colours, blurred.</p>`}
         <div class="art-grid">
           ${pics.map((p, i) => `
@@ -149,7 +156,20 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
+  async function setShuffle(box, slug) {
+    const on    = box.checked;
+    const title = titles[slug] || slug;
+    const saved = await change(next => { next.shuffle = { ...next.shuffle, [slug]: on }; },
+      on ? `${title} now shows in random order.` : `${title} now shows in the order below.`);
+    if (!saved) box.checked = !on;
+    else novelsEl.querySelector(`[data-slug="${slug}"] .art-shuffle input`).focus(); // the page was redrawn
+  }
+
   novelsEl.addEventListener('change', async e => {
+    if (e.target.matches('.art-shuffle input')) {
+      setShuffle(e.target, e.target.closest('.art-novel').dataset.slug);
+      return;
+    }
     const files = [...(e.target.files || [])];
     const slug  = e.target.closest('.art-novel')?.dataset.slug;
     if (!files.length || !slug || busy) return;

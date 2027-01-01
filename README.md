@@ -225,7 +225,7 @@ __pycache__/
 |---------|--------|
 | Novel grid | Cover image, chapter count, last updated |
 | Hero | Three featured novels with rotating fan art. The novels are listed in `docs/hero-art.js` |
-| Fan art page | Site owners add, reorder, position and remove hero pictures. Owners are the account IDs listed in the Firestore `admins` collection |
+| Fan art page | Site owners add, reorder, position and remove hero pictures, and choose which novels show theirs in random order. Owners are the account IDs listed in the Firestore `admins` collection |
 | Genre menu | Browse the library by genre |
 | Profile page | See your email, change your name or password, sign out |
 | Live search | Filter novels by name instantly |
