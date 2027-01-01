@@ -816,7 +816,7 @@ img { display: block; max-width: 100%; }
   background: var(--gold);
 }
 .page-title { font-size: 1.5rem; line-height: 1.2; margin-bottom: 26px; overflow-wrap: anywhere; }
-.people, .places { list-style: none; }
+.people { list-style: none; }
 .person { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 0; }
 .person .avatar { cursor: default; }
 .person-text { flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
@@ -829,15 +829,16 @@ img { display: block; max-width: 100%; }
 
 .lounge { max-width: 640px; margin: 0 auto; padding: 48px 24px 72px; }
 .lounge .btn-start { margin: 0; border: 0; font-family: inherit; cursor: pointer; }
-.lounge-novel { display: flex; align-items: center; gap: 20px; margin-bottom: 30px; }
-.lounge-novel:empty { display: none; }
-.lounge-novel h2 { font-size: 1.25rem; line-height: 1.25; margin-bottom: 16px; }
+.lounge-gap { margin-bottom: 26px; color: var(--gold); }
+.lounge-gap:empty { display: none; }
+.lounge-novel { display: flex; align-items: flex-start; gap: 20px; }
+.lounge-novel > div { flex: 1; min-width: 0; }
+.lounge-novel h3 { font-size: 1.15rem; line-height: 1.25; }
+#picker { scroll-margin-top: 58px; }
 .lounge-cover { flex: none; width: 96px; aspect-ratio: 2 / 3; border-radius: var(--r); overflow: hidden; background: var(--bg-hover); }
 :is(.lounge-cover, .choice-cover) img { width: 100%; height: 100%; object-fit: cover; }
-.place { padding: 12px 0; }
-.place-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; font-size: .95rem; }
-.place-head strong { overflow-wrap: anywhere; }
-.place-head span, .place small { color: var(--ink-dim); }
+.place { padding: 8px 0 14px; }
+.place, .lounge-novel p { color: var(--ink-dim); font-size: .9rem; }
 .place small { display: block; font-size: .8rem; overflow-wrap: anywhere; }
 .place-bar { height: 6px; margin: 8px 0; border-radius: 3px; background: var(--border); overflow: hidden; }
 .place-bar span { display: block; height: 100%; border-radius: 3px; background: var(--gold); }

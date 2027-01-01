@@ -71,7 +71,7 @@ service cloud.firestore {
       allow delete: if signedIn() && me() in resource.data.users;
     }
 
-    // A lounge is two friends and one novel. Each of them writes only their own
+    // A lounge is two friends, each with a novel. Each of them writes only their own
     // place in it; nobody can read the other's full record in `users`.
     match /lounges/{id} {
       function areFriends(users) {

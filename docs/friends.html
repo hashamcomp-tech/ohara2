@@ -120,7 +120,8 @@
 
     const open = lounges.filter(l => !isInvitation(l)).sort((a, b) => b.at - a.at);
     $('lounges').innerHTML = open.map(l => person(
-      l.novel ? titles[l.novel] || l.novel : 'No novel picked yet',
+      [...new Set(l.users.map(u => novelOf(l, u)).filter(Boolean))].map(n => titles[n] || n).join(' and ')
+        || 'No novel picked yet',
       `with ${esc(nameOf(l))}${l.joined ? '' : ', not joined yet'}`,
       `<a class="btn-start" href="lounge.html?id=${esc(l.id)}">Open</a>`)).join('');
     $('lounges-section').classList.toggle('hidden', !open.length);
