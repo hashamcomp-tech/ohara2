@@ -129,6 +129,7 @@
 <script src="firebase-config.js"></script>
 <script src="app.js"></script>
 <script src="social.js"></script>
+<script src="lounge-bar.js"></script>
 <script>
   const slug     = params().get('slug');
   const startCh  = parseInt(params().get('ch'))  || 1;
@@ -172,6 +173,7 @@
 
       // Save reading progress
       saveProgress(slug, startCh, firstCh.title || `Chapter ${startCh}`);
+      startLoungeBar(slug);
 
       // Build article HTML
       let html = '';

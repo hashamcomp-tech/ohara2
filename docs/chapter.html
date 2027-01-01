@@ -146,6 +146,7 @@
 <script src="firebase-config.js"></script>
 <script src="app.js"></script>
 <script src="social.js"></script>
+<script src="lounge-bar.js"></script>
 <script>
   // ── State ────────────────────────────────────────────────────
   const slug       = params().get('slug');
@@ -333,7 +334,7 @@
       applyFont();
 
       // Save reading progress
-      if (results.some(Boolean)) saveStartProgress();
+      if (results.some(Boolean)) { saveStartProgress(); startLoungeBar(slug); }
     } catch (e) {
       document.getElementById('state-error').textContent =
         'Chapter not found or failed to load. ' + e.message;

@@ -8,8 +8,7 @@
    lounges/<id>     { users, from, joined, progress: { <uid>: place } }
 
    A lounge holds its own copy of each reader's place in the novel they picked,
-   which may be the same one or not, so a friend
-   never gets access to the rest of your reading.
+   which may be the same one or not. A friend never gets access to the rest.
 */
 
 const _CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0, O, 1 or I
@@ -198,6 +197,18 @@ async function shareProgress(slug) {
     const lounges = (await listLounges()).filter(l => novelOf(l, auth.currentUser.uid) === slug);
     await Promise.all(lounges.map(sharePlace));
   } catch (e) { console.warn('[ohara] lounge not updated:', e); }
+}
+
+// The friends to show while reading `slug`: one for each lounge both have joined
+// where it is this reader's pick
+async function loungeReaders(slug) {
+  const me = auth.currentUser.uid;
+  const lounges = (await listLounges()).filter(l => l.joined && novelOf(l, me) === slug);
+  const names = await loadNames(lounges.map(l => otherOf(l)));
+  return lounges.sort((a, b) => b.at - a.at).map(l => {
+    const uid = otherOf(l);
+    return { lounge: l.id, name: names[uid], novel: novelOf(l, uid), place: placeIn(l, uid) };
+  });
 }
 
 // ── Both ─────────────────────────────────────────────────────
