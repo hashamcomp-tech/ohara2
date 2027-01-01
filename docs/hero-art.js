@@ -7,10 +7,13 @@
    decided by firestore.rules, not by this file.
 */
 
-const HERO_NOVELS = ['shadow-slave', 'reverend-insanity', 'lord-of-the-mysteries'];
+// The novels in the hero until the owner picks others on manage-art.html
+const HERO_DEFAULT_NOVELS = ['shadow-slave', 'reverend-insanity', 'lord-of-the-mysteries'];
 
-// The list maps each novel to its pictures. `shuffle` maps a novel to true when
-// its pictures show in random order.
+// The list maps each novel's slug to its pictures, next to three settings:
+//   novels   the slugs on the fan art page, in the order they take turns
+//   hidden   slug → true when the novel is switched off in the hero
+//   shuffle  slug → true when its pictures show in random order
 // A picture is { src } (bundled) or { id } (uploaded), plus `focus`: the point
 // that stays in view when the picture is cropped, as a CSS object-position.
 const HERO_DEFAULT_ART = {
@@ -28,6 +31,9 @@ const HERO_DEFAULT_ART = {
 
 const _ART_LIST_KEY = 'ohara-hero-art';
 const _ART_CACHE    = 'ohara-art';
+
+const heroList  = art => art.novels || HERO_DEFAULT_NOVELS;
+const heroShown = art => heroList(art).filter(slug => !art.hidden?.[slug]);
 
 // The list this browser saw last, so the hero can draw without waiting
 function savedHeroArt() {

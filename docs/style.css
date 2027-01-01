@@ -739,10 +739,16 @@ img { display: block; max-width: 100%; }
 .art-msg { position: sticky; top: 70px; z-index: 5; margin: 12px 0 0; padding: 10px 14px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r); }
 .art-novel { padding: 28px 0; }
 .art-novel + .art-novel { border-top: 1px solid var(--border); }
-.art-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.art-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-bottom: 12px; }
 .art-novel h2 { font-size: 1.15rem; }
-.art-shuffle { display: flex; align-items: center; gap: 10px; padding: 6px 0; color: var(--ink-dim); font-size: .9rem; cursor: pointer; }
-.art-shuffle input {
+.art-more { padding: 28px 0 60px; border-top: 1px solid var(--border); }
+.art-more h2 { font-size: 1.15rem; margin-bottom: 12px; }
+.art-more-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.art-more-row .btn-start { margin: 0; border: 0; font-family: inherit; cursor: pointer; }
+.art-more-row select { flex: 0 1 340px; min-width: 0; font-size: 1rem; }
+.art-switches { display: flex; gap: 20px; }
+.art-switch { display: flex; align-items: center; gap: 10px; padding: 6px 0; color: var(--ink-dim); font-size: .9rem; cursor: pointer; }
+.art-switch input {
   appearance: none;
   position: relative;
   flex: none;
@@ -755,7 +761,7 @@ img { display: block; max-width: 100%; }
   cursor: pointer;
   transition: background .15s;
 }
-.art-shuffle input::before {
+.art-switch input::before {
   content: '';
   position: absolute;
   top: 2px;
@@ -766,9 +772,9 @@ img { display: block; max-width: 100%; }
   background: var(--ink-dim);
   transition: transform .15s;
 }
-.art-shuffle input:checked { background: var(--gold); border-color: var(--gold); }
-.art-shuffle input:checked::before { transform: translateX(18px); background: var(--bg); }
-.art-shuffle input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.art-switch input:checked { background: var(--gold); border-color: var(--gold); }
+.art-switch input:checked::before { transform: translateX(18px); background: var(--bg); }
+.art-switch input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 #novels.busy { opacity: .6; pointer-events: none; }
 .art-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px; align-items: start; margin-top: 12px; }
 .art-pick { position: relative; cursor: crosshair; background: var(--bg-hover); min-height: 120px; border-radius: 4px; overflow: hidden; }

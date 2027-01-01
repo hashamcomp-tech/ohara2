@@ -35,10 +35,19 @@
       <h1>Fan art</h1>
       <p>These pictures rotate at the top of the home page. Changes save right away, for every reader.</p>
       <p>Pictures are cropped to fit. Click the part of a picture that should always stay in view.</p>
+      <p>Turn off Show to take a novel off the home page and keep its pictures here. To add a novel, go to the bottom of this page.</p>
       <p>Pictures show in the order below. Turn on Shuffle to show a novel's pictures in random order.</p>
     </div>
     <p class="form-msg art-msg" id="msg" role="status"></p>
     <div id="novels"></div>
+    <form class="art-more" id="add-novel">
+      <h2>Add another novel</h2>
+      <div class="art-more-row">
+        <select class="search-input" id="add-slug" aria-label="Novel to add" required></select>
+        <button class="btn-start">Add novel</button>
+      </div>
+      <p class="art-none hidden" id="add-none">Every novel in the library is already on this page.</p>
+    </form>
   </div>
 </main>
 
@@ -64,17 +73,23 @@
   }
 
   function render() {
-    novelsEl.innerHTML = HERO_NOVELS.map(slug => {
+    novelsEl.innerHTML = heroList(art).map(slug => {
       const pics = art[slug] || [];
       const title = esc(titles[slug] || slug);
       return `
       <section class="art-novel" data-slug="${esc(slug)}">
         <div class="art-title">
           <h2>${title}</h2>
-          <label class="art-shuffle">
-            <input type="checkbox" role="switch" aria-label="Shuffle ${title}" ${art.shuffle?.[slug] ? 'checked' : ''}>
-            <span>Shuffle</span>
-          </label>
+          <div class="art-switches">
+            <label class="art-switch">
+              <input type="checkbox" role="switch" data-set="show" aria-label="Show ${title} on the home page" ${art.hidden?.[slug] ? '' : 'checked'}>
+              <span>Show</span>
+            </label>
+            <label class="art-switch">
+              <input type="checkbox" role="switch" data-set="shuffle" aria-label="Shuffle ${title}" ${art.shuffle?.[slug] ? 'checked' : ''}>
+              <span>Shuffle</span>
+            </label>
+          </div>
         </div>
         ${pics.length ? '' : `<p class="art-none">No pictures yet. The home page shows the cover's colours, blurred.</p>`}
         <div class="art-grid">
@@ -97,6 +112,13 @@
         </div>
       </section>`;
     }).join('');
+
+    const left = Object.keys(titles).filter(slug => !heroList(art).includes(slug))
+      .sort((a, b) => titles[a].localeCompare(titles[b]));
+    document.getElementById('add-slug').innerHTML = '<option value="">Choose a novel</option>' +
+      left.map(slug => `<option value="${esc(slug)}">${esc(titles[slug])}</option>`).join('');
+    document.querySelector('.art-more-row').classList.toggle('hidden', !left.length);
+    document.getElementById('add-none').classList.toggle('hidden', !!left.length);
 
     novelsEl.querySelectorAll('.art-card').forEach(card => {
       const p = art[card.closest('.art-novel').dataset.slug][card.dataset.i];
@@ -156,18 +178,34 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
-  async function setShuffle(box, slug) {
+  // Saving redraws the page, so put the focus back on the novel's switch
+  const switchOf = (slug, set) => novelsEl.querySelector(`[data-slug="${CSS.escape(slug)}"] [data-set="${set}"]`);
+
+  async function flip(box, slug) {
     const on    = box.checked;
+    const set   = box.dataset.set;
     const title = titles[slug] || slug;
-    const saved = await change(next => { next.shuffle = { ...next.shuffle, [slug]: on }; },
-      on ? `${title} now shows in random order.` : `${title} now shows in the order below.`);
-    if (!saved) box.checked = !on;
-    else novelsEl.querySelector(`[data-slug="${slug}"] .art-shuffle input`).focus(); // the page was redrawn
+    const saved = set === 'show'
+      ? await change(next => { next.hidden = { ...next.hidden, [slug]: !on }; },
+          on ? `${title} now shows on the home page.` : `${title} is off the home page. Its pictures are kept.`)
+      : await change(next => { next.shuffle = { ...next.shuffle, [slug]: on }; },
+          on ? `${title} now shows in random order.` : `${title} now shows in the order below.`);
+    if (saved) switchOf(slug, set).focus();
+    else box.checked = !on;
   }
 
+  document.getElementById('add-novel').addEventListener('submit', async e => {
+    e.preventDefault();
+    const slug = document.getElementById('add-slug').value;
+    if (!slug) return;
+    const saved = await change(next => { next.novels = [...heroList(next), slug]; },
+      `${titles[slug]} added. Add its pictures below.`);
+    if (saved) switchOf(slug, 'show').focus();
+  });
+
   novelsEl.addEventListener('change', async e => {
-    if (e.target.matches('.art-shuffle input')) {
-      setShuffle(e.target, e.target.closest('.art-novel').dataset.slug);
+    if (e.target.matches('[data-set]')) {
+      flip(e.target, e.target.closest('.art-novel').dataset.slug);
       return;
     }
     const files = [...(e.target.files || [])];
