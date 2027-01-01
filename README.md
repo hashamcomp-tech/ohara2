@@ -228,6 +228,8 @@ __pycache__/
 | Fan art page | Site owners add, reorder, position and remove hero pictures, and choose which novels show theirs in random order. Owners are the account IDs listed in the Firestore `admins` collection |
 | Genre menu | Browse the library by genre |
 | Profile page | See your email, change your name or password, sign out |
+| Friends | Add someone with their friend code or link; they choose whether to accept |
+| Lounges | Two friends pick a novel and see which chapter the other is on. Only that novel's progress is shared, and only between them. `firestore.rules` enforces this, and must be published with the Firebase CLI: merging doesn't do it |
 | Live search | Filter novels by name instantly |
 | Content Filter| Password-protected filter to lock/unlock specific novel visibility |
 | Chapter list | Paginated list (100 per page) |

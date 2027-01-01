@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Friends — Ohara</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="inner">
+    <a href="index.html" class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+      </svg>
+      Ohara
+    </a>
+    <nav class="breadcrumb">
+      <span class="sep">›</span>
+      <span>Friends</span>
+    </nav>
+  </div>
+</header>
+
+<main class="profile">
+  <h1 class="page-title">Friends</h1>
+  <div id="state-loading" class="state-loading">Loading friends</div>
+  <div id="state-error" class="state-error hidden"></div>
+
+  <div id="content" class="hidden">
+    <p class="form-msg" id="msg" role="status"></p>
+
+    <section class="profile-section hidden" id="name-section">
+      <h2>What should friends call you?</h2>
+      <form id="name-form">
+        <label>Name
+          <input class="search-input" id="name" autocomplete="nickname" maxlength="60" required>
+        </label>
+        <button class="btn-start">Save name</button>
+      </form>
+    </section>
+
+    <div id="social" class="hidden">
+      <section class="profile-section hidden" id="waiting-section">
+        <h2>Waiting for you</h2>
+        <ul class="people" id="waiting"></ul>
+      </section>
+
+      <section class="profile-section hidden" id="lounges-section">
+        <h2>Lounges</h2>
+        <ul class="people" id="lounges"></ul>
+      </section>
+
+      <section class="profile-section">
+        <h2>Your friends</h2>
+        <p id="no-friends" class="hidden">No friends yet. Send someone your link, or enter their code below.</p>
+        <ul class="people" id="friends"></ul>
+      </section>
+
+      <section class="profile-section">
+        <h2>Add a friend</h2>
+        <form id="add-form">
+          <label>Their friend code
+            <input class="search-input friend-code-input" id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required>
+          </label>
+          <button class="btn-start" id="add-btn">Send request</button>
+          <p class="form-msg" id="add-msg" role="status"></p>
+        </form>
+      </section>
+
+      <section class="profile-section">
+        <h2>Your friend code</h2>
+        <p>Anyone with this code or link can ask to be your friend. You choose who to accept.</p>
+        <p class="friend-code" id="my-code"></p>
+        <button class="nav-btn" id="share">Share link</button>
+        <p class="form-msg" id="share-msg" role="status"></p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="app.js"></script>
+<script src="social.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  let friends = [], lounges = [], names = {}, titles = {}, myCode = '';
+
+  function say(id, text, bad = false) {
+    $(id).textContent = text;
+    $(id).classList.toggle('bad', bad);
+  }
+  const FAILED = 'That didn\'t work. Check your connection and try again.';
+
+  const person = (name, note, buttons) => `
+    <li class="person">
+      <span class="avatar" aria-hidden="true">${esc(name.trim().charAt(0).toUpperCase())}</span>
+      <span class="person-text"><strong>${esc(name)}</strong>${note ? `<small>${note}</small>` : ''}</span>
+      <span class="person-actions">${buttons}</span>
+    </li>`;
+  const button = (act, id, label, main) =>
+    `<button type="button" class="${main ? 'btn-start' : 'page-btn'}" data-act="${act}" data-id="${esc(id)}">${label}</button>`;
+  const nameOf = doc => names[otherOf(doc)] || 'Former reader';
+
+  function render() {
+    const me = auth.currentUser.uid;
+    const waiting = [
+      ...friends.filter(f => !f.accepted && f.from !== me).map(f => person(nameOf(f), 'wants to be friends',
+        button('accept', f.id, 'Accept', true) + button('decline', f.id, 'Decline'))),
+      ...lounges.filter(isInvitation).map(l => person(nameOf(l), 'invited you to a lounge',
+        `<a class="btn-start" href="lounge.html?id=${esc(l.id)}">Open</a>`)),
+    ];
+    $('waiting').innerHTML = waiting.join('');
+    $('waiting-section').classList.toggle('hidden', !waiting.length);
+
+    const open = lounges.filter(l => !isInvitation(l)).sort((a, b) => b.at - a.at);
+    $('lounges').innerHTML = open.map(l => person(
+      l.novel ? titles[l.novel] || l.novel : 'No novel picked yet',
+      `with ${esc(nameOf(l))}${l.joined ? '' : ', not joined yet'}`,
+      `<a class="btn-start" href="lounge.html?id=${esc(l.id)}">Open</a>`)).join('');
+    $('lounges-section').classList.toggle('hidden', !open.length);
+
+    const mine = friends.filter(f => f.accepted || f.from === me)
+      .sort((a, b) => b.accepted - a.accepted || nameOf(a).localeCompare(nameOf(b)));
+    $('friends').innerHTML = mine.map(f => f.accepted
+      ? person(nameOf(f), '', button('lounge', f.id, 'Start lounge', true) + button('remove', f.id, 'Remove'))
+      : person(nameOf(f), 'Request sent', button('decline', f.id, 'Cancel'))).join('');
+    $('no-friends').classList.toggle('hidden', mine.length > 0);
+  }
+
+  async function refresh() {
+    const [f, l] = await Promise.all([listFriends(), listLounges()]);
+    names = await loadNames([...f, ...l].map(d => otherOf(d)));
+    friends = f;
+    lounges = l;
+    render();
+  }
+
+  $('social').addEventListener('click', async e => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const friend = friends.find(f => f.id === btn.dataset.id);
+    const act = btn.dataset.act;
+    if (act === 'remove' && !confirm(`Remove ${nameOf(friend)}? Your lounges together will close for both of you.`)) return;
+    btn.disabled = true;
+    say('msg', '');
+    try {
+      if (act === 'lounge') {
+        window.location.href = `lounge.html?id=${await startLounge(friend)}`;
+        return;
+      }
+      await (act === 'accept' ? acceptFriend(friend) : removeFriend(friend));
+    } catch (err) { say('msg', FAILED, true); }
+    await refresh().catch(() => {}); // also shows a change the other person made first
+    btn.disabled = false;
+  });
+
+  $('add-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    $('add-btn').disabled = true;
+    say('add-msg', '');
+    try {
+      const found = await lookUpCode($('code').value);
+      if (!found) say('add-msg', 'No one has that code. Check it and try again.', true);
+      else if (found.uid === auth.currentUser.uid) say('add-msg', 'That\'s your own code. Send it to a friend.', true);
+      else {
+        const result = await addFriend(found);
+        say('add-msg', {
+          'sent': `Request sent to ${found.name}.`,
+          'accepted': `You and ${found.name} are now friends.`,
+          'already-sent': `You already asked ${found.name}. They haven't accepted yet.`,
+          'already-friends': `You and ${found.name} are already friends.`,
+        }[result]);
+        $('code').value = '';
+        await refresh();
+      }
+    } catch (err) { say('add-msg', FAILED, true); }
+    $('add-btn').disabled = false;
+  });
+
+  $('share').addEventListener('click', async () => {
+    const url = `${location.origin}${location.pathname}?add=${myCode}`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'Read with me on Ohara', url });
+      else { await navigator.clipboard.writeText(url); say('share-msg', 'Link copied.'); }
+    } catch (err) {
+      if (err.name !== 'AbortError') say('share-msg', url); // can't share or copy here, so show it
+    }
+  });
+
+  $('name-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = $('name').value.trim();
+    if (!name) return;
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    say('msg', '');
+    try {
+      await auth.currentUser.updateProfile({ displayName: name });
+      await open();
+    } catch (err) { say('msg', FAILED, true); }
+    btn.disabled = false;
+  });
+
+  // Everything past the name, once there is one
+  async function open() {
+    const user = auth.currentUser;
+    const name = (user.displayName || '').trim().slice(0, 60);
+    $('name-section').classList.toggle('hidden', !!name);
+    $('social').classList.toggle('hidden', !name);
+    if (!name) return;
+    const saved = (await loadNames([user.uid]))[user.uid];
+    if (saved !== name) await publishName(name);
+    myCode = await myFriendCode();
+    $('my-code').textContent = `${myCode.slice(0, 4)}-${myCode.slice(4)}`;
+    await refresh();
+
+    const invited = sessionStorage.getItem('ohara-add');
+    if (invited) {
+      sessionStorage.removeItem('ohara-add');
+      const found = await lookUpCode(invited);
+      if (!found) say('add-msg', 'That invite link no longer works. Ask your friend for a new one.', true);
+      else if (found.uid !== user.uid) {
+        $('code').value = invited;
+        say('add-msg', `This is ${found.name}'s code. Send the request to add them.`);
+        $('add-form').scrollIntoView({ block: 'center' });
+      }
+    }
+  }
+
+  async function init() {
+    // Kept across sign-in, which login.html sends back here
+    const code = cleanCode(params().get('add'));
+    if (code) {
+      sessionStorage.setItem('ohara-add', code);
+      history.replaceState(null, '', 'friends.html');
+    }
+    await checkAuth();
+    try {
+      if (!auth.currentUser) throw new Error('offline');
+      loadIndex().then(({ novels }) => {
+        novels.forEach(n => { titles[n.slug] = n.title; });
+        render();
+      }).catch(() => {});
+      await open();
+      showState('content');
+      keepFresh(() => { if (myCode) refresh().catch(() => {}); }, 30);
+    } catch (e) {
+      $('state-error').textContent = 'Could not load your friends. Check your connection and reload the page.';
+      showState('state-error');
+    }
+  }
+
+  init();
+</script>
+</body>
+</html>

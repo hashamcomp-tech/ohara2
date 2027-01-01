@@ -3,9 +3,9 @@ name: Tests
 on:
   push:
     branches: [main]
-    paths: ['*.py', 'tests/**', 'backup/**', 'docs/app.js', '.github/workflows/tests.yml']
+    paths: ['*.py', 'tests/**', 'backup/**', 'docs/app.js', 'docs/social.js', 'firestore.rules', '.github/workflows/tests.yml']
   pull_request:
-    paths: ['*.py', 'tests/**', 'backup/**', 'docs/app.js', '.github/workflows/tests.yml']
+    paths: ['*.py', 'tests/**', 'backup/**', 'docs/app.js', 'docs/social.js', 'firestore.rules', '.github/workflows/tests.yml']
 
 permissions:
   contents: read
@@ -29,3 +29,9 @@ jobs:
       - run: pip install requests beautifulsoup4 ebooklib python-dotenv
       - run: python -m unittest discover tests
       - run: node --test tests/test_sync.js
+      # Friends and lounges run against the real access rules
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npx --yes firebase-tools@14 emulators:exec --only firestore --project demo-ohara "node --test tests/test_social.js"

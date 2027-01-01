@@ -29,21 +29,6 @@ const HERO_DEFAULT_ART = {
 const _ART_LIST_KEY = 'ohara-hero-art';
 const _ART_CACHE    = 'ohara-art';
 
-async function _artRequest(path, body) {
-  const user = auth.currentUser;
-  if (!user) throw new Error('signed out');
-  const res = await fetch(`https://firestore.googleapis.com/v1/${_FS_DOCS}${path}`, {
-    method: body ? 'POST' : 'GET',
-    headers: {
-      Authorization: `Bearer ${await user.getIdToken()}`,
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body && JSON.stringify(body),
-  });
-  if (!res.ok) throw Object.assign(new Error(`Firestore ${res.status}`), { status: res.status });
-  return res.json();
-}
-
 // The list this browser saw last, so the hero can draw without waiting
 function savedHeroArt() {
   try { return JSON.parse(localStorage.getItem(_ART_LIST_KEY)) || HERO_DEFAULT_ART; }
@@ -53,7 +38,7 @@ function savedHeroArt() {
 async function loadHeroArt() {
   let art = HERO_DEFAULT_ART;
   try {
-    const doc = await _artRequest('/site/hero');
+    const doc = await fsRequest('/site/hero');
     art = JSON.parse(doc.fields.config.stringValue);
   } catch (e) {
     if (e.status !== 404) throw e; // 404: nothing saved yet
@@ -73,7 +58,7 @@ async function saveHeroArt(art, { add, remove } = {}) {
     currentDocument: { exists: false },
   });
   if (remove) writes.push({ delete: `${_FS_DOCS}/art/${remove}` });
-  await _artRequest(':commit', { writes });
+  await fsRequest(':commit', { writes });
   localStorage.setItem(_ART_LIST_KEY, JSON.stringify(art));
 }
 
@@ -84,13 +69,13 @@ async function artURL(pic) {
   const cache = await caches.open(_ART_CACHE).catch(() => null);
   const hit = cache && await cache.match(key);
   if (hit) return hit.text();
-  const image = (await _artRequest(`/art/${encodeURIComponent(pic.id)}`)).fields.image.stringValue;
+  const image = (await fsRequest(`/art/${encodeURIComponent(pic.id)}`)).fields.image.stringValue;
   if (cache) await cache.put(key, new Response(image)).catch(() => {});
   return image;
 }
 
 async function isSiteOwner() {
-  try { await _artRequest(`/admins/${auth.currentUser.uid}`); return true; }
+  try { await fsRequest(`/admins/${auth.currentUser.uid}`); return true; }
   catch (e) {
     if (e.status === 403 || e.status === 404) return false;
     throw e;

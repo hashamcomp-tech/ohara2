@@ -89,6 +89,7 @@ async function logout() {
       for (const key of ['ohara-progress', 'ohara-ratings', 'ohara-ratings-unsent', 'ohara-owner'])
         localStorage.removeItem(key);
     }
+    if (typeof leaveEverything === 'function') await leaveEverything(user).catch(() => {});
     try { await user.delete(); } catch (e) { /* signed out below */ }
   }
   try { await auth.signOut(); } catch (e) { /* ignore */ }
@@ -111,6 +112,7 @@ async function upgradeGuest(link, signIn) {
     localStorage.setItem('ohara-owner', user.uid);
   }
   await pullFromCloud();
+  if (typeof leaveEverything === 'function') await leaveEverything(guest).catch(() => {});
   // Merged, so the guest is no longer needed. Not guest.delete(): that also
   // signs out the account just opened.
   try {
@@ -136,6 +138,7 @@ function saveProgress(slug, num, title) {
   all[slug] = { chapter: num, title, timestamp: Date.now() };
   localStorage.setItem('ohara-progress', JSON.stringify(all));
   _scheduleSyncToCloud();
+  if (typeof shareProgress === 'function') shareProgress(slug); // pages that load social.js
 }
 
 function getProgress(slug) {
@@ -201,6 +204,7 @@ function _toFirestore(v) {
   if (v === null || v === undefined) return { nullValue: null };
   if (typeof v === 'string') return { stringValue: v };
   if (typeof v === 'boolean') return { booleanValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(_toFirestore) } };
   if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
   return { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, _toFirestore(x)])) } };
 }
@@ -208,8 +212,24 @@ function _toFirestore(v) {
 function _fromFirestore(v) {
   if ('mapValue' in v) return Object.fromEntries(
     Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, _fromFirestore(x)]));
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(_fromFirestore);
   if ('integerValue' in v) return Number(v.integerValue);
   return Object.values(v)[0];
+}
+
+// One Firestore request as the signed-in reader, or as `user` if given
+async function fsRequest(path, body, user = auth.currentUser) {
+  if (!user) throw new Error('signed out');
+  const res = await fetch(`https://firestore.googleapis.com/v1/${_FS_DOCS}${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: `Bearer ${await user.getIdToken()}`,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body && JSON.stringify(body),
+  });
+  if (!res.ok) throw Object.assign(new Error(`Firestore ${res.status}`), { status: res.status });
+  return res.json();
 }
 
 // Two people can share a browser. Park the previous reader's data and load this
@@ -277,6 +297,12 @@ async function pullFromCloud() {
     for (const slug of Object.keys(unsent)) if (now[slug] === ratings[slug]) delete left[slug];
     localStorage.setItem('ohara-ratings-unsent', JSON.stringify(left));
   } catch (e) { console.warn('[ohara] cloud sync failed:', e); }
+}
+
+// Novels with any of these tags are hidden while the content filter is on
+const BLOCKED_TAGS = ['adult', 'smut', 'harem', 'ecchi', 'erotic', 'r-18', 'r18', 'sexual content', 'nsfw', '18+', '18plus', 'josei'];
+function hasBlockedTag(novel) {
+  return (novel.tags || []).some(t => BLOCKED_TAGS.includes(t.toLowerCase()));
 }
 
 // ── Network fetch ────────────────────────────────────────────

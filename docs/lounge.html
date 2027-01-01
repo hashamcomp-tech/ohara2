@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lounge — Ohara</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="inner">
+    <a href="index.html" class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+      </svg>
+      Ohara
+    </a>
+    <nav class="breadcrumb">
+      <span class="sep">›</span>
+      <a href="friends.html">Friends</a>
+      <span class="sep">›</span>
+      <span>Lounge</span>
+    </nav>
+  </div>
+</header>
+
+<main class="lounge">
+  <div id="state-loading" class="state-loading">Opening lounge</div>
+  <div id="state-error" class="state-error hidden"></div>
+  <div id="state-empty" class="state-empty hidden">This lounge has closed, or it isn't yours.
+    <p><a href="friends.html">Back to friends</a></p></div>
+
+  <div id="content" class="hidden">
+    <h1 class="page-title" id="title"></h1>
+    <p class="form-msg" id="msg" role="status"></p>
+
+    <section class="profile-section hidden" id="join-section">
+      <p id="join-text"></p>
+      <div class="form-actions">
+        <button class="btn-start" id="join">Join lounge</button>
+        <button class="nav-btn" id="decline">Decline</button>
+      </div>
+    </section>
+
+    <div id="room" class="hidden">
+      <section class="lounge-novel" id="novel"></section>
+      <section class="profile-section hidden" id="places-section">
+        <h2 id="gap"></h2>
+        <ul class="places" id="places"></ul>
+      </section>
+
+      <section class="profile-section hidden" id="picker">
+        <h2>Pick a novel</h2>
+        <input class="search-input" type="search" id="find" placeholder="Search" aria-label="Search novels" autocomplete="off">
+        <ul class="people" id="choices"></ul>
+      </section>
+
+      <section class="profile-section">
+        <button class="nav-btn" id="close">Close lounge</button>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="app.js"></script>
+<script src="social.js"></script>
+<script>
+  const $  = id => document.getElementById(id);
+  const id = params().get('id');
+  let lounge = null, friendName = '', novels = [], picking = false;
+
+  function say(text, bad = false) {
+    $('msg').textContent = text;
+    $('msg').classList.toggle('bad', bad);
+  }
+
+  const hides = n => hasBlockedTag(n) && sessionStorage.getItem('ohara-filter') !== 'off';
+  const cover = n => n.cover
+    ? `<img src="${esc(n.cover)}" alt="" loading="lazy">` : '<span class="cover-fallback">📖</span>';
+
+  function renderPlaces(novel) {
+    const me = auth.currentUser.uid, friend = otherOf(lounge);
+    const mine = placeIn(lounge, me), theirs = placeIn(lounge, friend);
+    const total = novel.totalChapters || 0;
+
+    const row = (name, place, none) => {
+      const pct = place && total ? Math.min(100, Math.max(1, Math.round(place.chapter / total * 100))) : 0;
+      return `
+      <li class="place">
+        <div class="place-head"><strong>${esc(name)}</strong>
+          <span>${place ? `Chapter ${esc(place.chapter.toLocaleString())}${total ? ` of ${total.toLocaleString()}` : ''}` : none}</span></div>
+        <div class="place-bar"><span style="width:${pct}%"></span></div>
+        ${place ? `<small>${esc(place.title)}<br>Opened ${timeAgo(place.at)}</small>` : ''}
+      </li>`;
+    };
+    $('places').innerHTML = row('You', mine, 'Not started')
+      + row(friendName, theirs, lounge.joined ? 'Not started' : 'Hasn\'t joined yet');
+
+    const gap = mine && theirs ? theirs.chapter - mine.chapter : null;
+    const far = Math.abs(gap).toLocaleString() + (Math.abs(gap) === 1 ? ' chapter' : ' chapters');
+    $('gap').textContent = gap === null ? 'Progress'
+      : gap === 0 ? 'You\'re on the same chapter'
+      : gap > 0 ? `${friendName} is ${far} ahead` : `You're ${far} ahead`;
+  }
+
+  function render() {
+    $('title').textContent = `Lounge with ${friendName}`;
+    const invited = isInvitation(lounge);
+    $('join-section').classList.toggle('hidden', !invited);
+    $('room').classList.toggle('hidden', invited);
+    const novel = lounge.novel && (novels.find(n => n.slug === lounge.novel) || { slug: lounge.novel, title: lounge.novel });
+    const hidden = novel && hides(novel);
+    const title = hidden ? 'a novel your content filter hides' : novel && novel.title;
+    if (invited) {
+      $('join-text').textContent = `${friendName} invited you to read ${title || 'together'}. ` +
+        'In a lounge you both see which chapter the other is on, for the lounge\'s novel only.';
+      return;
+    }
+
+    $('novel').innerHTML = !novel ? ''
+      : hidden ? '<p>This lounge\'s novel is hidden by your content filter.</p><button class="nav-btn" id="change">Change novel</button>'
+      : `<a class="lounge-cover" href="novel.html?slug=${encodeURIComponent(novel.slug)}">${cover(novel)}</a>
+         <div>
+           <h2><a href="novel.html?slug=${encodeURIComponent(novel.slug)}">${esc(novel.title)}</a></h2>
+           <div class="form-actions">
+             <a class="btn-start" href="${readLink(novel)}">${getProgress(novel.slug) ? 'Continue reading' : 'Start reading'}</a>
+             <button class="nav-btn" id="change" aria-expanded="${picking}">Change novel</button>
+           </div>
+         </div>`;
+    $('places-section').classList.toggle('hidden', !novel || hidden);
+    if (novel && !hidden) renderPlaces(novel);
+    $('picker').classList.toggle('hidden', !!novel && !picking);
+  }
+
+  function readLink(novel) {
+    const at = getProgress(novel.slug);
+    const slug = encodeURIComponent(novel.slug);
+    return at ? `chapter.html?slug=${slug}&ch=${at.chapter}` : `novel.html?slug=${slug}`;
+  }
+
+  function renderChoices() {
+    const find = $('find').value.trim().toLowerCase();
+    const list = novels.filter(n => !hides(n) && n.title.toLowerCase().includes(find));
+    $('choices').innerHTML = list.map(n => `
+      <li><button type="button" class="choice" data-slug="${esc(n.slug)}" aria-pressed="${n.slug === lounge.novel}">
+        <span class="choice-cover">${cover(n)}</span>
+        <span class="person-text"><strong>${esc(n.title)}</strong><small>${(n.totalChapters || 0).toLocaleString()} chapters</small></span>
+      </button></li>`).join('') || '<li class="art-none">No novels match.</li>';
+  }
+
+  async function refresh() {
+    const now = await loadLounge(id);
+    if (!now) { showState('state-empty'); return; }
+    lounge = now;
+    await sharePlace(lounge).catch(() => {}); // the next refresh tries again
+    render();
+  }
+
+  // Runs one change with its button off, then shows the lounge as it now is
+  async function act(btn, change) {
+    btn.disabled = true;
+    say('');
+    try { await change(); }
+    catch (e) { say('That didn\'t work. Check your connection and try again.', true); }
+    await refresh().catch(() => {});
+    btn.disabled = false;
+  }
+
+  $('join').addEventListener('click', e => act(e.target, () => joinLounge(id)));
+  const end = async () => { await closeLounge(id); window.location.href = 'friends.html'; };
+  $('decline').addEventListener('click', e => act(e.target, end));
+  $('close').addEventListener('click', e => {
+    if (confirm(`Close this lounge? It closes for ${friendName} too. Your reading progress is kept.`)) act(e.target, end);
+  });
+  $('novel').addEventListener('click', e => {
+    if (e.target.id !== 'change') return;
+    picking = !picking;
+    renderChoices();
+    render();
+  });
+  $('find').addEventListener('input', renderChoices);
+  $('choices').addEventListener('click', e => {
+    const btn = e.target.closest('.choice');
+    if (!btn) return;
+    act(btn, async () => {
+      await setLoungeNovel(id, btn.dataset.slug);
+      picking = false;
+      window.scrollTo(0, 0);
+    });
+  });
+
+  async function init() {
+    await checkAuth();
+    try {
+      if (!auth.currentUser) throw new Error('offline');
+      const [found, index] = await Promise.all([id ? loadLounge(id) : null, loadIndex(), pullFromCloud()]);
+      if (!found) { showState('state-empty'); return; }
+      lounge = found;
+      novels = index.novels.sort((a, b) => a.title.localeCompare(b.title));
+      const friend = otherOf(lounge);
+      friendName = (await loadNames([friend]))[friend];
+      renderChoices();
+      await refresh();
+      if ($('state-empty').classList.contains('hidden')) showState('content');
+      keepFresh(() => refresh().catch(() => {}), 20);
+    } catch (e) {
+      $('state-error').textContent = 'Could not open the lounge. Check your connection and reload the page.';
+      showState('state-error');
+    }
+  }
+
+  init();
+</script>
+</body>
+</html>

@@ -57,6 +57,11 @@
     </form>
   </section>
 
+  <section class="profile-section hidden" id="friends-section">
+    <h2>Friends</h2>
+    <a class="nav-btn" href="friends.html">Friends and lounges</a>
+  </section>
+
   <section class="profile-section hidden" id="name-section">
     <h2>Name</h2>
     <form id="name-form">
@@ -108,6 +113,7 @@
 <script src="firebase-config.js"></script>
 <script src="app.js"></script>
 <script src="hero-art.js"></script>
+<script src="social.js"></script>
 <script>
   const $ = id => document.getElementById(id);
 
@@ -150,6 +156,7 @@
     submit(e.target, 'name-msg', async () => {
       await auth.currentUser.updateProfile({ displayName: name });
       showUser(auth.currentUser);
+      await publishName(name).catch(() => {}); // the friends page tries again
       say('name-msg', 'Name saved.');
     });
   });
@@ -219,6 +226,7 @@
       $('offline-note').classList.remove('hidden');
       return;
     }
+    $('friends-section').classList.remove('hidden');
     if (user.isAnonymous) {
       $('guest-section').classList.remove('hidden');
       $('guest-signout-note').classList.remove('hidden');
