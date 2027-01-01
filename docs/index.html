@@ -85,7 +85,7 @@
 
 <main>
   <section class="hero" id="hero" aria-label="Featured novels" hidden>
-    <img class="hero-backdrop" id="hero-backdrop" alt="">
+    <div class="hero-stage" id="hero-stage"></div>
     <div class="container hero-inner">
       <div class="hero-copy" id="hero-copy"></div>
       <div class="hero-dots" id="hero-dots"></div>
@@ -122,6 +122,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
 <script src="app.js"></script>
+<script src="hero-art.js"></script>
 <script>
   const PER_PAGE    = 50;
   const BLOCKED_TAGS = ['adult', 'smut', 'harem', 'ecchi', 'erotic', 'r-18', 'r18', 'sexual content', 'nsfw', '18+', '18plus', 'josei'];
@@ -171,10 +172,21 @@
     return BLOCKED_TAGS.some(b => tags.includes(b));
   }
 
+  async function refreshHeroArt() {
+    try {
+      const art = await loadHeroArt();
+      if (JSON.stringify(art) === JSON.stringify(heroArt)) return;
+      heroArt = art;
+      if (allNovels.length) buildHero();
+    } catch (e) { console.warn('[ohara] fan art not refreshed:', e); }
+  }
+
   // ── Init ─────────────────────────────────────────────────────
   async function init() {
     const user = await checkAuth();
     renderAvatar(document.getElementById('avatar'), user);
+
+    refreshHeroArt();
 
     // Fetch cloud progress in background so it doesn't block the UI
     pullFromCloud().then(() => {
@@ -293,27 +305,26 @@
   });
 
   // ── Hero ─────────────────────────────────────────────────────
-  // The novels on show. To add fan art, save a wide image (about 2400 × 1000)
-  // in docs/art/ and name it here: { slug: 'shadow-slave', art: 'art/shadow-slave.webp' }
-  // `focus` is the part to keep in view when the image is cropped, e.g. '70% 30%'.
-  // Without art, the hero shows the cover's colours, blurred.
-  const HERO = [
-    { slug: 'shadow-slave',          art: '', focus: '' },
-    { slug: 'reverend-insanity',     art: '', focus: '' },
-    { slug: 'lord-of-the-mysteries', art: '', focus: '' },
-  ];
-  const HERO_MS    = 8000;
-  const heroEl     = document.getElementById('hero');
+  // Each novel in HERO_NOVELS (hero-art.js) shows its pictures in turn, then the
+  // next novel follows. Without pictures, it shows its cover's colours, blurred.
+  const HERO_MS = 6000;
+  const heroEl  = document.getElementById('hero');
+  const stageEl = document.getElementById('hero-stage');
+  let heroArt    = savedHeroArt();
   let heroNovels = [];
   let heroSlug   = null;
-  let heroPicked = false; // once you choose a novel, stop rotating
+  let heroPic    = 0;
+  let heroPicked = false; // once you choose a novel, stay on it
+  let heroDraw   = 0;     // counts draws, so a slow picture can't replace a newer one
+  let heroTimer;
 
+  const picsOf = slug => heroArt[slug] || [];
   const coverOf = n => offlineCoverURLs[n.slug] || n.cover || '';
 
   function buildHero() {
     const readAt = n => (getProgress(n.slug) || {}).timestamp || 0;
-    heroNovels = HERO
-      .map(h => allNovels.find(n => n.slug === h.slug))
+    heroNovels = HERO_NOVELS
+      .map(slug => allNovels.find(n => n.slug === slug))
       .filter(n => n && !isBlocked(n));
     // Open on the one you read last, and keep the rest in order
     const last = [...heroNovels].sort((a, b) => readAt(b) - readAt(a))[0];
@@ -324,32 +335,35 @@
     ).join('');
 
     const keep = heroPicked && heroNovels.some(n => n.slug === heroSlug);
-    if (heroNovels.length) showHero(keep ? heroSlug : heroNovels[0].slug);
+    if (heroNovels.length) showHero(keep ? heroSlug : heroNovels[0].slug, keep ? heroPic : 0);
   }
 
-  function showHero(slug) {
+  function showHero(slug, pic = 0) {
+    clearTimeout(heroTimer);
+    heroTimer = setTimeout(nextHero, HERO_MS);
+
     heroSlug = slug;
+    heroPic  = pic;
+    // The name changes together with its picture; only the first one doesn't wait
+    const drawn = drawHero(slug, pic);
+    if (!document.querySelector('.hero-title')) nameHero(slug);
+    else drawn.then(() => { if (heroSlug === slug) nameHero(slug); });
+  }
+
+  function nameHero(slug) {
     const n    = heroNovels.find(x => x.slug === slug);
     const prog = getProgress(slug);
-    const { art, focus } = HERO.find(h => h.slug === slug);
-
-    const backdrop = document.getElementById('hero-backdrop');
-    const show = (src, isArt) => {
-      backdrop.hidden = !src;
-      backdrop.classList.toggle('art', isArt);
-      backdrop.style.objectPosition = isArt ? focus : '';
-      backdrop.onerror = isArt ? () => show(coverOf(n), false) : () => { backdrop.hidden = true; };
-      if (src) backdrop.src = src;
-    };
-    show(art || coverOf(n), !!art);
 
     const q = encodeURIComponent(slug);
-    document.getElementById('hero-copy').innerHTML = `
+    const copy = `
       <h2 class="hero-title">${esc(n.title)}</h2>
       <div class="hero-actions">
         <a class="btn-start" href="chapter.html?slug=${q}&ch=${prog ? encodeURIComponent(prog.chapter) : 1}">${prog ? 'Continue reading' : 'Start reading'}</a>
         <a class="btn-continue" href="novel.html?slug=${q}">All chapters</a>
       </div>`;
+    // Leave the buttons alone when only the picture changed
+    const copyEl = document.getElementById('hero-copy');
+    if (copyEl.dataset.copy !== copy) { copyEl.innerHTML = copy; copyEl.dataset.copy = copy; }
 
     document.querySelectorAll('.hero-dot').forEach(b =>
       b.setAttribute('aria-pressed', b.dataset.slug === slug));
@@ -362,13 +376,56 @@
     showHero(dot.dataset.slug);
   });
 
-  setInterval(() => {
-    if (heroPicked || heroEl.hidden || document.hidden || heroNovels.length < 2) return;
-    if (heroEl.matches(':hover, :focus-within')) return;
+  function nextHero() {
+    clearTimeout(heroTimer);
+    heroTimer = setTimeout(nextHero, HERO_MS);
+    if (heroEl.hidden || document.hidden) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const i = heroNovels.findIndex(n => n.slug === heroSlug);
-    showHero(heroNovels[(i + 1) % heroNovels.length].slug);
-  }, HERO_MS);
+
+    const pics = picsOf(heroSlug);
+    if (heroPic + 1 < pics.length) { showHero(heroSlug, heroPic + 1); return; }
+    // Don't swap the novel under someone about to press its buttons
+    const stay = heroPicked || heroNovels.length < 2 ||
+      document.querySelector('#hero-copy:hover, #hero-copy:focus-within');
+    if (!stay) {
+      const i = heroNovels.findIndex(n => n.slug === heroSlug);
+      showHero(heroNovels[(i + 1) % heroNovels.length].slug);
+    } else if (pics.length > 1) showHero(heroSlug, 0);
+  }
+
+  // Loads a picture, then fades it in over the last one
+  async function drawHero(slug, i) {
+    const pic = picsOf(slug)[i];
+    const key = JSON.stringify([slug, pic]);
+    if (stageEl.dataset.key === key) return;
+    stageEl.dataset.key = key;
+    const draw = ++heroDraw;
+
+    const load = async src => { const img = new Image(); img.src = src; await img.decode(); return img; };
+    let art = null, back = null;
+    if (pic) try { art = await load(await artURL(pic)); } catch { /* use the cover instead */ }
+    if (!art) try { back = await load(coverOf(heroNovels.find(n => n.slug === slug))); } catch { /* plain background */ }
+    if (draw !== heroDraw) return;
+
+    const layer = document.createElement('div');
+    layer.className = 'hero-layer';
+    if (art) {
+      back = art.cloneNode();
+      art.className = 'hero-art';
+      art.style.objectPosition = pic.focus || '';
+      layer.classList.toggle('wide', art.naturalWidth > art.naturalHeight * 1.3);
+    }
+    if (back) { back.className = 'hero-backdrop'; back.alt = ''; layer.append(back); }
+    if (art)  { art.alt = ''; layer.append(art); }
+
+    const old = [...stageEl.children];
+    stageEl.append(layer);
+    setTimeout(() => old.forEach(el => el.remove()), 900);
+
+    // Fetch the next picture early, so it is ready when its turn comes
+    const next = picsOf(slug)[i + 1];
+    if (next) artURL(next).then(src => { new Image().src = src; }).catch(() => {});
+  }
 
   // ── Core filter + render ─────────────────────────────────────
   // jump = false keeps the scroll position, for refreshes you didn't ask for

@@ -73,6 +73,11 @@
     <p>You sign in with Google, so there is no Ohara password to change.</p>
   </section>
 
+  <section class="profile-section hidden" id="art-section">
+    <h2>Home page fan art</h2>
+    <a class="nav-btn" href="manage-art.html">Manage fan art</a>
+  </section>
+
   <section class="profile-section">
     <button class="nav-btn" onclick="logout()">Sign out</button>
   </section>
@@ -83,6 +88,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
 <script src="app.js"></script>
+<script src="hero-art.js"></script>
 <script>
   const $ = id => document.getElementById(id);
 
@@ -159,6 +165,7 @@
     $('pw-username').value = user.email || '';
     $('name-section').classList.remove('hidden');
     const hasPassword = user.providerData.some(p => p.providerId === 'password');
+    isSiteOwner().then(yes => $('art-section').classList.toggle('hidden', !yes)).catch(() => {});
     $(hasPassword ? 'password-section' : 'google-section').classList.remove('hidden');
   }
 

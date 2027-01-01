@@ -13,8 +13,10 @@ const SHELL_FILES = [
   'reader.html',
   'login.html',
   'profile.html',
+  'manage-art.html',
   'style.css',
   'app.js',
+  'hero-art.js',
   'firebase-config.js',
 ];
 

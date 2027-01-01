@@ -2,12 +2,39 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+
+    // Site owners are the accounts listed in `admins`, by account ID. That list
+    // can only be changed from the Firebase console, never from the site.
+    function isOwner() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
     // Each signed-in reader can open and save only their own record.
     // Everything not listed here is refused.
     match /users/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['progress', 'ratings']);
+    }
+
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Home page fan art: every reader sees it, only an owner changes it.
+    match /site/hero {
+      allow get: if signedIn();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['config'])
+        && request.resource.data.config is string;
+    }
+    match /art/{id} {
+      allow get: if signedIn();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['image'])
+        && request.resource.data.image.matches('data:image/jpeg;base64,.*');
+      allow delete: if isOwner();
     }
   }
 }
