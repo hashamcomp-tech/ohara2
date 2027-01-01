@@ -305,20 +305,28 @@
   });
 
   // ── Hero ─────────────────────────────────────────────────────
-  // Each novel in HERO_NOVELS (hero-art.js) shows its pictures in turn, then the
-  // next novel follows. Without pictures, it shows its cover's colours, blurred.
+  // The novels in HERO_NOVELS (hero-art.js) take turns. Each turn shows one
+  // picture, and the next turn of that novel shows its next one. Without
+  // pictures, a novel shows its cover's colours, blurred.
   const HERO_MS = 6000;
   const heroEl  = document.getElementById('hero');
   const stageEl = document.getElementById('hero-stage');
   let heroArt    = savedHeroArt();
   let heroNovels = [];
   let heroSlug   = null;
-  let heroPic    = 0;
-  let heroPicked = false; // once you choose a novel, stay on it
+  let heroTurn   = {};    // novel → which of its pictures is up
+  let heroMoved  = false; // true once the first novel has given way to another
   let heroDraw   = 0;     // counts draws, so a slow picture can't replace a newer one
   let heroTimer;
 
-  const picsOf = slug => heroArt[slug] || [];
+  const picOf = slug => {
+    const pics = heroArt[slug] || [];
+    return pics[(heroTurn[slug] || 0) % pics.length];
+  };
+  const novelAfter = slug => {
+    const i = heroNovels.findIndex(n => n.slug === slug);
+    return heroNovels[(i + 1) % heroNovels.length].slug;
+  };
   const coverOf = n => offlineCoverURLs[n.slug] || n.cover || '';
 
   function buildHero() {
@@ -334,20 +342,27 @@
       `<button type="button" class="hero-dot" data-slug="${esc(n.slug)}" aria-label="Show ${esc(n.title)}" title="${esc(n.title)}"></button>`
     ).join('');
 
-    const keep = heroPicked && heroNovels.some(n => n.slug === heroSlug);
-    if (heroNovels.length) showHero(keep ? heroSlug : heroNovels[0].slug, keep ? heroPic : 0);
+    const keep = heroMoved && heroNovels.some(n => n.slug === heroSlug);
+    if (heroNovels.length) showHero(keep ? heroSlug : heroNovels[0].slug);
   }
 
-  function showHero(slug, pic = 0) {
+  function showHero(slug) {
     clearTimeout(heroTimer);
     heroTimer = setTimeout(nextHero, HERO_MS);
 
     heroSlug = slug;
-    heroPic  = pic;
     // The name changes together with its picture; only the first one doesn't wait
-    const drawn = drawHero(slug, pic);
+    const drawn = drawHero(slug);
     if (!document.querySelector('.hero-title')) nameHero(slug);
     else drawn.then(() => { if (heroSlug === slug) nameHero(slug); });
+  }
+
+  // Gives the turn to a novel. The one leaving moves on to its next picture,
+  // ready for when it comes back.
+  function turnTo(slug) {
+    heroTurn[heroSlug] = (heroTurn[heroSlug] || 0) + 1;
+    heroMoved = true;
+    showHero(slug);
   }
 
   function nameHero(slug) {
@@ -371,9 +386,7 @@
 
   document.getElementById('hero-dots').addEventListener('click', e => {
     const dot = e.target.closest('.hero-dot');
-    if (!dot) return;
-    heroPicked = true;
-    showHero(dot.dataset.slug);
+    if (dot && dot.dataset.slug !== heroSlug) turnTo(dot.dataset.slug);
   });
 
   function nextHero() {
@@ -382,20 +395,14 @@
     if (heroEl.hidden || document.hidden) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-    const pics = picsOf(heroSlug);
-    if (heroPic + 1 < pics.length) { showHero(heroSlug, heroPic + 1); return; }
     // Don't swap the novel under someone about to press its buttons
-    const stay = heroPicked || heroNovels.length < 2 ||
-      document.querySelector('#hero-copy:hover, #hero-copy:focus-within');
-    if (!stay) {
-      const i = heroNovels.findIndex(n => n.slug === heroSlug);
-      showHero(heroNovels[(i + 1) % heroNovels.length].slug);
-    } else if (pics.length > 1) showHero(heroSlug, 0);
+    if (document.querySelector('#hero-copy:hover, #hero-copy:focus-within')) return;
+    turnTo(novelAfter(heroSlug));
   }
 
   // Loads a picture, then fades it in over the last one
-  async function drawHero(slug, i) {
-    const pic = picsOf(slug)[i];
+  async function drawHero(slug) {
+    const pic = picOf(slug);
     const key = JSON.stringify([slug, pic]);
     if (stageEl.dataset.key === key) return;
     stageEl.dataset.key = key;
@@ -423,7 +430,7 @@
     setTimeout(() => old.forEach(el => el.remove()), 900);
 
     // Fetch the next picture early, so it is ready when its turn comes
-    const next = picsOf(slug)[i + 1];
+    const next = picOf(novelAfter(slug));
     if (next) artURL(next).then(src => { new Image().src = src; }).catch(() => {});
   }
 
