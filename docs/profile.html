@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Your profile — Ohara</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="inner">
+    <a href="index.html" class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+      </svg>
+      Ohara
+    </a>
+    <nav class="breadcrumb">
+      <span class="sep">›</span>
+      <span>Your profile</span>
+    </nav>
+  </div>
+</header>
+
+<main class="profile">
+  <div class="profile-id">
+    <div class="avatar" id="avatar" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+    </div>
+    <div>
+      <h1 id="profile-name">Your profile</h1>
+      <p id="profile-email"></p>
+    </div>
+  </div>
+
+  <section class="profile-section hidden" id="offline-note">
+    <p>You're offline. Connect to the internet to change your name or password.</p>
+  </section>
+
+  <section class="profile-section hidden" id="name-section">
+    <h2>Name</h2>
+    <form id="name-form">
+      <label>Display name
+        <input class="search-input" id="name" autocomplete="name" maxlength="60" required>
+      </label>
+      <button class="btn-start">Save name</button>
+      <p class="form-msg" id="name-msg" role="status"></p>
+    </form>
+  </section>
+
+  <section class="profile-section hidden" id="password-section">
+    <h2>Password</h2>
+    <form id="password-form">
+      <input type="email" id="pw-username" autocomplete="username" hidden>
+      <label>Current password
+        <input class="search-input" type="password" id="pw-current" autocomplete="current-password" required>
+      </label>
+      <label>New password
+        <input class="search-input" type="password" id="pw-new" autocomplete="new-password" minlength="6" required>
+      </label>
+      <label>Repeat new password
+        <input class="search-input" type="password" id="pw-repeat" autocomplete="new-password" minlength="6" required>
+      </label>
+      <button class="btn-start">Change password</button>
+      <p class="form-msg" id="password-msg" role="status"></p>
+    </form>
+  </section>
+
+  <section class="profile-section hidden" id="google-section">
+    <h2>Password</h2>
+    <p>You sign in with Google, so there is no Ohara password to change.</p>
+  </section>
+
+  <section class="profile-section">
+    <button class="nav-btn" onclick="logout()">Sign out</button>
+  </section>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="app.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+
+  function showUser(user) {
+    renderAvatar($('avatar'), user);
+    $('profile-name').textContent  = user.displayName || 'Your profile';
+    $('profile-email').textContent = user.email || '';
+  }
+
+  function say(id, text, bad = false) {
+    $(id).textContent = text;
+    $(id).classList.toggle('bad', bad);
+  }
+
+  function friendlyError(code) {
+    return {
+      'auth/wrong-password':         'The current password is incorrect.',
+      'auth/invalid-credential':     'The current password is incorrect.',
+      'auth/weak-password':          'The new password must be at least 6 characters.',
+      'auth/too-many-requests':      'Too many attempts. Wait a few minutes and try again.',
+      'auth/network-request-failed': 'No connection. Check your internet and try again.',
+      'auth/requires-recent-login':  'Sign out, sign back in, then try again.',
+    }[code] || 'That didn\'t save. Try again.';
+  }
+
+  // Runs a form's save with its button disabled, and reports a failure
+  async function submit(form, msgId, save) {
+    const btn = form.querySelector('button');
+    btn.disabled = true;
+    say(msgId, '');
+    try { await save(); }
+    catch (err) { say(msgId, friendlyError(err.code), true); }
+    finally { btn.disabled = false; }
+  }
+
+  $('name-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('name').value.trim();
+    if (!name) { say('name-msg', 'Enter a name.', true); return; }
+    submit(e.target, 'name-msg', async () => {
+      await auth.currentUser.updateProfile({ displayName: name });
+      showUser(auth.currentUser);
+      say('name-msg', 'Name saved.');
+    });
+  });
+
+  $('password-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const next = $('pw-new').value;
+    if (next !== $('pw-repeat').value) {
+      say('password-msg', 'The new passwords don\'t match.', true);
+      return;
+    }
+    submit(e.target, 'password-msg', async () => {
+      const user = auth.currentUser;
+      // Firebase only allows this soon after signing in, so confirm the current password first
+      await user.reauthenticateWithCredential(
+        firebase.auth.EmailAuthProvider.credential(user.email, $('pw-current').value));
+      await user.updatePassword(next);
+      e.target.reset();
+      say('password-msg', 'Password changed.');
+    });
+  });
+
+  async function init() {
+    const user = await checkAuth();
+    showUser(user);
+    if (user.uid === 'offline') {
+      $('profile-name').textContent = 'Your profile';
+      $('offline-note').classList.remove('hidden');
+      return;
+    }
+    $('name').value = user.displayName || '';
+    $('pw-username').value = user.email || '';
+    $('name-section').classList.remove('hidden');
+    const hasPassword = user.providerData.some(p => p.providerId === 'password');
+    $(hasPassword ? 'password-section' : 'google-section').classList.remove('hidden');
+  }
+
+  init();
+</script>
+</body>
+</html>

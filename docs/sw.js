@@ -4,7 +4,7 @@
    separately via IndexedDB in app.js (see saveNovelOffline).
 */
 
-const CACHE_NAME = 'ohara-shell-v5';
+const CACHE_NAME = 'ohara-shell-v6';
 
 const SHELL_FILES = [
   'index.html',
@@ -12,6 +12,7 @@ const SHELL_FILES = [
   'chapter.html',
   'reader.html',
   'login.html',
+  'profile.html',
   'style.css',
   'app.js',
   'firebase-config.js',

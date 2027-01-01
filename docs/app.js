@@ -88,6 +88,12 @@ async function logout() {
 
 function getCurrentUser() { return auth.currentUser; }
 
+// Round profile button: shows the first letter of the name or email
+function renderAvatar(el, user) {
+  const initial = (user.displayName || user.email || '').trim().charAt(0);
+  if (el && initial) el.textContent = initial.toUpperCase();
+}
+
 // ── Progress ─────────────────────────────────────────────────
 function saveProgress(slug, num, title) {
   const all = JSON.parse(localStorage.getItem('ohara-progress') || '{}');

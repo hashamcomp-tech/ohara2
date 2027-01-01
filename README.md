@@ -224,6 +224,9 @@ __pycache__/
 | Feature | Detail |
 |---------|--------|
 | Novel grid | Cover image, chapter count, last updated |
+| Hero | The novel you read last, then the latest updates |
+| Genre menu | Browse the library by genre |
+| Profile page | See your email, change your name or password, sign out |
 | Live search | Filter novels by name instantly |
 | Content Filter| Password-protected filter to lock/unlock specific novel visibility |
 | Chapter list | Paginated list (100 per page) |
