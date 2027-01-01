@@ -39,7 +39,10 @@ const SHELL_TYPES = {
 // its type is downloaded as a file instead of opened, so only complete
 // responses are saved, and always with the type set here.
 async function refreshShell(filename) {
-  const res = await fetch(filename, { cache: 'no-cache' });
+  // 'reload' always asks for the whole file. Safari can hand over an empty
+  // "not modified" (304) reply, which then downloads as a 0-byte file.
+  const res = await fetch(filename, { cache: 'reload' });
+  if (res.status === 304) throw new Error(`${filename} came back empty`);
   if (res.status !== 200) return res;
   const body = await res.blob();
   if (!body.size) throw new Error(`${filename} came back empty`);
