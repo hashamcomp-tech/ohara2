@@ -81,9 +81,45 @@ function checkAuth() {
 }
 
 async function logout() {
+  const user = auth.currentUser;
   localStorage.removeItem('ohara-auth-ok');
+  // Nobody can sign back in to a guest account, so don't leave it behind
+  if (user && user.isAnonymous) {
+    if (localStorage.getItem('ohara-owner') === user.uid) {
+      for (const key of ['ohara-progress', 'ohara-ratings', 'ohara-ratings-unsent', 'ohara-owner'])
+        localStorage.removeItem(key);
+    }
+    try { await user.delete(); } catch (e) { /* signed out below */ }
+  }
   try { await auth.signOut(); } catch (e) { /* ignore */ }
   window.location.href = 'login.html';
+}
+
+// Turns the guest into a full account and keeps their progress. `link` adds the
+// new sign-in to the guest. If that sign-in already has an account, `signIn`
+// opens it and the guest's progress is merged in.
+async function upgradeGuest(link, signIn) {
+  const guest = auth.currentUser;
+  try {
+    await link(guest); // first, because Safari blocks a pop-up opened after a wait
+    await guest.getIdToken(true);
+    return;
+  } catch (err) {
+    if (!['auth/email-already-in-use', 'auth/credential-already-in-use'].includes(err.code)) throw err;
+    await pullFromCloud(); // this browser's data is now the guest's, and complete
+    const { user } = await signIn(err);
+    localStorage.setItem('ohara-owner', user.uid);
+  }
+  await pullFromCloud();
+  // Merged, so the guest is no longer needed. Not guest.delete(): that also
+  // signs out the account just opened.
+  try {
+    await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:delete?key=${firebaseConfig.apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: await guest.getIdToken() }),
+    });
+  } catch (e) { /* an unused guest account is harmless */ }
 }
 
 function getCurrentUser() { return auth.currentUser; }

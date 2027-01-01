@@ -130,6 +130,8 @@
       transition: border-color .15s, background .15s;
     }
     .btn-google:hover { border-color: var(--ink-faint); background: rgba(255,255,255,.03); }
+    .btn-guest { margin-top: 10px; }
+    .guest-note { margin-top: 10px; font-size: .78rem; line-height: 1.5; color: var(--ink-dim); }
     .btn-google svg { width: 18px; height: 18px; flex-shrink: 0; }
     .toggle-row {
       margin-top: 18px;
@@ -229,6 +231,9 @@
     Continue with Google
   </button>
 
+  <button class="btn-google btn-guest" id="btn-guest" onclick="handleGuestSignIn()">Continue as guest</button>
+  <p class="guest-note">No email needed. You can only reach your progress from this device until you create an account.</p>
+
   <div class="error" id="err"></div>
   <div class="success" id="msg"></div>
 </div>
@@ -315,6 +320,21 @@
       if (err.code !== 'auth/popup-closed-by-user') {
         showError(friendlyError(err.code));
       }
+    }
+  }
+
+  // ── Guest ──────────────────────────────────────────────────
+  async function handleGuestSignIn() {
+    const btn = document.getElementById('btn-guest');
+    btn.disabled = true;
+    errEl.textContent = '';
+    try {
+      await auth.signInAnonymously();
+      // onAuthStateChanged handles redirect
+    } catch (err) {
+      btn.disabled = false;
+      showError(err.code === 'auth/admin-restricted-operation'
+        ? 'Guest sign-in is not turned on yet.' : friendlyError(err.code));
     }
   }
 

@@ -726,6 +726,8 @@ img { display: block; max-width: 100%; }
 .profile label .search-input { display: block; width: 100%; margin-top: 5px; font-size: .95rem; }
 .profile .btn-start { margin: 0; border: 0; font-family: inherit; cursor: pointer; }
 .profile .btn-start:disabled { opacity: .5; cursor: not-allowed; }
+.form-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.profile-section > p + :is(form, button) { margin-top: 16px; }
 .form-msg { margin-top: 12px; font-size: .85rem; color: #7bc97b; }
 .form-msg:empty { display: none; }
 .form-msg.bad { color: #e57365; }
