@@ -65,42 +65,40 @@
       </svg>
       Ohara
     </a>
-    <span class="header-tagline">Library</span>
-    <div style="margin-left:auto;display:flex;align-items:center;gap:12px">
-      <span id="user-info" style="font-size:.78rem;color:var(--ink-faint);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
-      <button onclick="logout()"
-        style="background:transparent;border:1px solid var(--border);border-radius:var(--r);
-               padding:5px 12px;color:var(--ink-faint);font-family:inherit;font-size:.78rem;
-               cursor:pointer;transition:color .15s,border-color .15s"
-        onmouseover="this.style.color='var(--ink)';this.style.borderColor='var(--ink-faint)'"
-        onmouseout="this.style.color='var(--ink-faint)';this.style.borderColor='var(--border)'">
-        Sign out
+    <div class="genre-menu" id="genre-menu">
+      <button type="button" class="genre-btn" id="genre-btn" aria-expanded="false" aria-controls="genre-panel" aria-label="Genres">
+        <svg class="genre-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
+        <span class="genre-btn-label">Genres</span>
+        <svg class="genre-caret" viewBox="0 0 10 6" fill="currentColor" aria-hidden="true"><path d="M0 0h10L5 6z"/></svg>
       </button>
+      <div class="genre-panel" id="genre-panel" hidden></div>
+    </div>
+    <div class="header-tools">
+      <button type="button" class="icon-btn" id="btn-filter" onclick="toggleContentFilter()"></button>
+      <input class="search-input header-search" type="search" id="search" placeholder="Search" aria-label="Search novels" autocomplete="off">
+      <a class="avatar" id="avatar" href="profile.html" aria-label="Your profile" title="Your profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+      </a>
     </div>
   </div>
 </header>
 
 <main>
+  <section class="hero" id="hero" aria-label="Featured novels" hidden>
+    <img class="hero-backdrop" id="hero-backdrop" alt="">
+    <div class="container hero-inner">
+      <div class="hero-copy" id="hero-copy"></div>
+      <div class="hero-shelf" id="hero-shelf"></div>
+    </div>
+  </section>
+
   <div class="container">
 
-    <div class="page-hero">
-      <h1>Your <span>Library</span></h1>
-      <p>All scraped novels, ready to read.</p>
+    <div class="library-head hidden" id="library-head">
+      <h1 id="library-title">Your library</h1>
+      <button type="button" class="tag-clear hidden" id="genre-clear" onclick="setGenre(null)">Show all genres</button>
+      <div id="stats-bar" class="library-stats"></div>
     </div>
-
-    <div class="search-bar">
-      <input class="search-input" type="search" id="search" placeholder="Search novels…" autocomplete="off">
-      <button id="btn-filter" onclick="toggleContentFilter()"
-        style="flex-shrink:0;padding:10px 14px;border:1px solid var(--border);border-radius:var(--r);
-               background:var(--bg-card);color:var(--ink-dim);font-family:inherit;font-size:.82rem;
-               cursor:pointer;white-space:nowrap;transition:border-color .15s,color .15s"
-        title="Hide adult/smut/harem novels">
-        🔒 Filter On
-      </button>
-    </div>
-
-    <div id="stats-bar" class="stats-bar hidden"></div>
-    <div id="tag-filter-bar" class="tag-filter hidden"></div>
 
     <div id="state-loading" class="state-loading">Loading library</div>
     <div id="state-error"   class="state-error   hidden"></div>
@@ -131,7 +129,7 @@
   let allNovels      = [];   // full list, never mutated
   let filteredNovels = [];   // result after search + tag + content filter
   let currentPage    = 0;    // 0-indexed
-  let activeTag      = null;
+  let activeGenre    = null; // lower-cased, so "Martial Arts" and "Martial arts" are one genre
   let searchQuery    = '';
   let offlineSlugSet = new Set();
   let offlineCoverURLs = {};
@@ -149,21 +147,22 @@
     contentFilterOn = !contentFilterOn;
     sessionStorage.setItem('ohara-filter', contentFilterOn ? 'on' : 'off');
     updateFilterBtn();
-    buildTagBar();
+    buildGenreMenu();
+    buildHero();
     applyFilters();
   }
 
+  const LOCK_ICON = open => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="${open ? 'M8 11V7a4 4 0 0 1 7.7-1.5' : 'M8 11V7a4 4 0 0 1 8 0v4'}"/></svg>`;
+
   function updateFilterBtn() {
     const btn = document.getElementById('btn-filter');
-    if (contentFilterOn) {
-      btn.textContent = '🔒 Filter On';
-      btn.style.color = 'var(--gold)';
-      btn.style.borderColor = 'var(--gold-dim)';
-    } else {
-      btn.textContent = '🔓 Filter Off';
-      btn.style.color = 'var(--ink-faint)';
-      btn.style.borderColor = 'var(--border)';
-    }
+    btn.innerHTML = LOCK_ICON(!contentFilterOn);
+    btn.classList.toggle('on', contentFilterOn);
+    const label = contentFilterOn
+      ? 'Content filter is on. Unlock to show adult novels'
+      : 'Content filter is off. Lock to hide adult novels';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
   }
 
   function isBlocked(n) {
@@ -175,12 +174,11 @@
   // ── Init ─────────────────────────────────────────────────────
   async function init() {
     const user = await checkAuth();
-    const ui = document.getElementById('user-info');
-    if (ui) ui.textContent = user.displayName || user.email;
+    renderAvatar(document.getElementById('avatar'), user);
 
     // Fetch cloud progress in background so it doesn't block the UI
     pullFromCloud().then(() => {
-      if (allNovels.length > 0) applyFilters();
+      if (allNovels.length > 0) { buildHero(); applyFilters(false); }
     });
 
     try {
@@ -201,13 +199,14 @@
 
       if (!allNovels.length) { showState('state-empty'); return; }
 
-      updateFilterBtn();
-      buildTagBar();
+      buildGenreMenu();
+      buildHero();
       applyFilters();
+      document.getElementById('library-head').classList.remove('hidden');
       showState('content');
 
       if (!navigator.onLine) {
-        document.getElementById('stats-bar').insertAdjacentHTML(
+        document.getElementById('library-head').insertAdjacentHTML(
           'afterend',
           `<div style="font-size:.78rem;color:var(--ink-faint);padding:8px 0">
             📡 Offline — showing your saved novels only.
@@ -228,66 +227,162 @@
     }
   }
 
-  // ── Tag bar ──────────────────────────────────────────────────
-  function buildTagBar() {
-    const tagCount = {};
+  // ── Genre menu ───────────────────────────────────────────────
+  const genreMenu  = document.getElementById('genre-menu');
+  const genreBtn   = document.getElementById('genre-btn');
+  const genrePanel = document.getElementById('genre-panel');
+  let genreNames = new Map(); // lower-cased genre → display name
+
+  const genresOf = n => (n.tags || []).map(t => t.trim().toLowerCase());
+
+  function buildGenreMenu() {
+    genreNames = new Map();
     allNovels.forEach(n => (n.tags || []).forEach(t => {
-      tagCount[t] = (tagCount[t] || 0) + 1;
+      const key = t.trim().toLowerCase();
+      if (!key || (contentFilterOn && BLOCKED_TAGS.includes(key))) return;
+      const name = genreNames.get(key);
+      // Prefer the spelling that sorts first: "Martial Arts" over "Martial arts"
+      if (!name || t.trim() < name) genreNames.set(key, t.trim());
     }));
-    let tags = Object.keys(tagCount).sort();
-    if (contentFilterOn) {
-      tags = tags.filter(t => !BLOCKED_TAGS.includes(t.toLowerCase()));
-      // If the active tag just got hidden, clear it
-      if (activeTag && !tags.includes(activeTag)) activeTag = null;
-    }
-    const bar = document.getElementById('tag-filter-bar');
-    if (!tags.length) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
-    bar.innerHTML =
-      `<span class="tag-filter-label">Tags</span>` +
-      tags.map(t =>
-        `<span class="tag ${t===activeTag?'active':''}" data-tag="${esc(t)}" onclick="filterByTag('${esc(t)}')">${esc(t)}</span>`
-      ).join('') +
-      `<button class="tag-clear ${activeTag?'':'hidden'}" id="tag-clear" onclick="clearTag()">✕ Clear</button>`;
-    bar.classList.remove('hidden');
+    // If the active genre just got hidden, clear it
+    if (activeGenre && !genreNames.has(activeGenre)) activeGenre = null;
+
+    const keys = [...genreNames.keys()].sort();
+    genreMenu.hidden = !keys.length;
+    genrePanel.style.setProperty('--rows-wide', Math.ceil(keys.length / 4));
+    genrePanel.style.setProperty('--rows-narrow', Math.ceil(keys.length / 2));
+    genrePanel.innerHTML = keys.map(k =>
+      `<button type="button" class="genre-item" data-genre="${esc(k)}">${esc(genreNames.get(k))}</button>`
+    ).join('');
+    markActiveGenre();
   }
 
-  function filterByTag(tag) {
-    activeTag = activeTag === tag ? null : tag;
-    document.querySelectorAll('.tag[data-tag]').forEach(el =>
-      el.classList.toggle('active', el.dataset.tag === activeTag)
-    );
-    const cb = document.getElementById('tag-clear');
-    if (cb) cb.classList.toggle('hidden', !activeTag);
+  function markActiveGenre() {
+    genrePanel.querySelectorAll('.genre-item').forEach(el =>
+      el.setAttribute('aria-pressed', el.dataset.genre === activeGenre));
+    genreBtn.classList.toggle('on', !!activeGenre);
+  }
+
+  function setGenre(key) {
+    activeGenre = key;
+    markActiveGenre();
     applyFilters();
   }
 
-  function clearTag() {
-    activeTag = null;
-    document.querySelectorAll('.tag[data-tag]').forEach(el => el.classList.remove('active'));
-    const cb = document.getElementById('tag-clear');
-    if (cb) cb.classList.add('hidden');
-    applyFilters();
+  function openGenres(open) {
+    genrePanel.hidden = !open;
+    genreBtn.setAttribute('aria-expanded', open);
   }
+
+  genreBtn.addEventListener('click', () => openGenres(genrePanel.hidden));
+  genrePanel.addEventListener('click', e => {
+    const item = e.target.closest('.genre-item');
+    if (!item) return;
+    openGenres(false);
+    genreBtn.focus();
+    setGenre(item.dataset.genre === activeGenre ? null : item.dataset.genre);
+  });
+  document.addEventListener('click', e => {
+    if (!genreMenu.contains(e.target)) openGenres(false);
+  });
+  genreMenu.addEventListener('focusout', e => {
+    if (e.relatedTarget && !genreMenu.contains(e.relatedTarget)) openGenres(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !genrePanel.hidden) { openGenres(false); genreBtn.focus(); }
+  });
+
+  // ── Hero ─────────────────────────────────────────────────────
+  // The novel you read last comes first, then the latest updates.
+  const HERO_COUNT = 5;
+  const HERO_MS    = 8000;
+  const heroEl     = document.getElementById('hero');
+  let heroNovels = [];
+  let heroSlug   = null;
+  let heroPicked = false; // once you choose a cover, stop rotating
+
+  const coverOf = n => offlineCoverURLs[n.slug] || n.cover || '';
+
+  function buildHero() {
+    const visible = allNovels.filter(n => !isBlocked(n));
+    const lastRead = visible
+      .filter(n => getProgress(n.slug))
+      .sort((a, b) => (getProgress(b.slug).timestamp || 0) - (getProgress(a.slug).timestamp || 0))[0];
+    heroNovels = [...new Set([lastRead, ...visible])].filter(Boolean).slice(0, HERO_COUNT);
+
+    document.getElementById('hero-shelf').innerHTML = heroNovels.map(n => `
+      <button type="button" class="hero-book" data-slug="${esc(n.slug)}" aria-label="Show ${esc(n.title)}">
+        ${coverOf(n) ? `<img src="${esc(coverOf(n))}" alt="" onerror="this.replaceWith('📖')">` : '📖'}
+      </button>`).join('');
+
+    const keep = heroPicked && heroNovels.some(n => n.slug === heroSlug);
+    if (heroNovels.length) showHero(keep ? heroSlug : heroNovels[0].slug);
+  }
+
+  function showHero(slug) {
+    heroSlug = slug;
+    const n    = heroNovels.find(x => x.slug === slug);
+    const prog = getProgress(slug);
+    const src  = coverOf(n);
+
+    const backdrop = document.getElementById('hero-backdrop');
+    backdrop.hidden = !src;
+    if (src) backdrop.src = src;
+
+    const q = encodeURIComponent(slug);
+    document.getElementById('hero-copy').innerHTML = `
+      <h2 class="hero-title">${esc(n.title)}</h2>
+      <p class="hero-meta">${prog
+        ? `You're on chapter ${Number(prog.chapter).toLocaleString()} of ${(n.totalChapters || 0).toLocaleString()}`
+        : `${(n.totalChapters || 0).toLocaleString()} chapters${n.lastUpdated ? `, updated ${esc(n.lastUpdated)}` : ''}`}</p>
+      <div class="hero-actions">
+        <a class="btn-start" href="chapter.html?slug=${q}&ch=${prog ? encodeURIComponent(prog.chapter) : 1}">${prog ? 'Continue reading' : 'Start reading'}</a>
+        <a class="btn-continue" href="novel.html?slug=${q}">All chapters</a>
+      </div>`;
+
+    document.querySelectorAll('.hero-book').forEach(b =>
+      b.setAttribute('aria-pressed', b.dataset.slug === slug));
+  }
+
+  document.getElementById('hero-shelf').addEventListener('click', e => {
+    const book = e.target.closest('.hero-book');
+    if (!book) return;
+    heroPicked = true;
+    showHero(book.dataset.slug);
+  });
+
+  setInterval(() => {
+    if (heroPicked || heroEl.hidden || document.hidden || heroNovels.length < 2) return;
+    if (heroEl.matches(':hover, :focus-within')) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const i = heroNovels.findIndex(n => n.slug === heroSlug);
+    showHero(heroNovels[(i + 1) % heroNovels.length].slug);
+  }, HERO_MS);
 
   // ── Core filter + render ─────────────────────────────────────
-  function applyFilters(resetPage = true) {
-    if (resetPage) currentPage = 0;
+  // jump = false keeps the scroll position, for refreshes you didn't ask for
+  function applyFilters(jump = true) {
+    if (jump) currentPage = 0;
+
+    // The hero steps aside while you search or browse a genre
+    heroEl.hidden = !!(searchQuery || activeGenre || !heroNovels.length);
+    document.getElementById('library-title').textContent =
+      activeGenre ? genreNames.get(activeGenre) : 'Your library';
+    document.getElementById('genre-clear').classList.toggle('hidden', !activeGenre);
 
     filteredNovels = allNovels
       .filter(n => !isBlocked(n))
-      .filter(n => !activeTag   || (n.tags || []).includes(activeTag))
+      .filter(n => !activeGenre || genresOf(n).includes(activeGenre))
       .filter(n => !searchQuery || n.title.toLowerCase().includes(searchQuery));
 
     const hidden  = allNovels.filter(n => isBlocked(n)).length;
-    const totalCh = allNovels.reduce((s, n) => s + (n.totalChapters || 0), 0);
-    const statsBar = document.getElementById('stats-bar');
-    statsBar.innerHTML =
-      `<strong>${filteredNovels.length}</strong> of <strong>${allNovels.length}</strong> novels` +
-      ` &nbsp;·&nbsp; <strong>${totalCh.toLocaleString()}</strong> chapters` +
-      (hidden && contentFilterOn ? ` &nbsp;·&nbsp; <span style="color:var(--ink-faint)">${hidden} hidden</span>` : '');
-    statsBar.classList.remove('hidden');
+    const totalCh = filteredNovels.reduce((s, n) => s + (n.totalChapters || 0), 0);
+    document.getElementById('stats-bar').textContent =
+      `${filteredNovels.length} of ${allNovels.length} novels, ${totalCh.toLocaleString()} chapters` +
+      (hidden ? `, ${hidden} hidden by the filter` : '');
 
     renderPage();
+    if (jump) window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function renderPage() {
@@ -322,13 +417,6 @@
         </div>
         <div class="novel-card-body">
           <div class="novel-card-title">${esc(n.title)}</div>
-          ${(n.tags||[]).length
-            ? `<div class="tags" style="margin-top:6px">${
-                n.tags.slice(0,3).map(t =>
-                  `<span class="tag" style="font-size:.65rem;padding:2px 7px"
-                         onclick="event.stopPropagation();filterByTag('${esc(t)}')">${esc(t)}</span>`
-                ).join('')}</div>`
-            : ''}
           ${prog ? `<div class="progress-badge" style="margin-top:6px">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
             Ch ${prog.chapter}
@@ -349,7 +437,6 @@
     `}).join('');
 
     renderPagination();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   // ── Pagination controls ──────────────────────────────────────
@@ -395,6 +482,7 @@
     if (n < 0 || n >= totalPages) return;
     currentPage = n;
     renderPage();
+    document.getElementById('library-head').scrollIntoView({ behavior: 'smooth' });
   }
 
   // ── Search — debounced for snappiness ────────────────────────
@@ -409,6 +497,7 @@
     }, delay);
   });
 
+  updateFilterBtn();
   init();
 </script>
 </body>
