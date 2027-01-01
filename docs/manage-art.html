@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fan art — Ohara</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="inner">
+    <a href="index.html" class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+      </svg>
+      Ohara
+    </a>
+    <nav class="breadcrumb">
+      <span class="sep">›</span>
+      <a href="profile.html">Your profile</a>
+      <span class="sep">›</span>
+      <span>Fan art</span>
+    </nav>
+  </div>
+</header>
+
+<main class="container">
+  <div id="state-loading" class="state-loading">Loading fan art</div>
+  <div id="state-error" class="state-error hidden"></div>
+  <div id="state-empty" class="state-empty hidden">Only the site owner can change the fan art.</div>
+  <div id="content" class="hidden">
+    <div class="art-head">
+      <h1>Fan art</h1>
+      <p>These pictures rotate at the top of the home page. Changes save right away, for every reader.</p>
+      <p>Pictures are cropped to fit. Click the part of a picture that should always stay in view.</p>
+    </div>
+    <p class="form-msg art-msg" id="msg" role="status"></p>
+    <div id="novels"></div>
+  </div>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="app.js"></script>
+<script src="hero-art.js"></script>
+<script>
+  const MAX_SIDE  = 1920;
+  const MAX_CHARS = 900000; // Firestore allows 1 MiB per document
+
+  const novelsEl = document.getElementById('novels');
+  let art    = {};
+  let titles = {};
+  let busy   = false;
+
+  function say(text, bad = false) {
+    const el = document.getElementById('msg');
+    el.textContent = text;
+    el.classList.toggle('bad', bad);
+  }
+
+  function render() {
+    novelsEl.innerHTML = HERO_NOVELS.map(slug => {
+      const pics = art[slug] || [];
+      const title = esc(titles[slug] || slug);
+      return `
+      <section class="art-novel" data-slug="${esc(slug)}">
+        <h2>${title}</h2>
+        ${pics.length ? '' : `<p class="art-none">No pictures yet. The home page shows the cover's colours, blurred.</p>`}
+        <div class="art-grid">
+          ${pics.map((p, i) => `
+          <figure class="art-card" data-i="${i}">
+            <div class="art-pick" title="Click the part to keep in view">
+              <img alt="${title}, picture ${i + 1}">
+              <span class="art-focus"></span>
+            </div>
+            <figcaption>
+              <button type="button" class="page-btn" data-do="left"  aria-label="Move picture ${i + 1} earlier" ${i ? '' : 'disabled'}>←</button>
+              <button type="button" class="page-btn" data-do="right" aria-label="Move picture ${i + 1} later" ${i < pics.length - 1 ? '' : 'disabled'}>→</button>
+              <button type="button" class="page-btn art-remove" data-do="remove" aria-label="Remove picture ${i + 1}">Remove</button>
+            </figcaption>
+          </figure>`).join('')}
+          <label class="art-add">
+            <input type="file" accept="image/*" multiple aria-label="Add pictures to ${title}">
+            <span>Add pictures</span>
+          </label>
+        </div>
+      </section>`;
+    }).join('');
+
+    novelsEl.querySelectorAll('.art-card').forEach(card => {
+      const p = art[card.closest('.art-novel').dataset.slug][card.dataset.i];
+      const [x, y] = (p.focus || '50% 50%').split(' ');
+      const dot = card.querySelector('.art-focus');
+      dot.style.left = x;
+      dot.style.top  = y;
+      artURL(p).then(url => { card.querySelector('img').src = url; })
+               .catch(() => say('Some pictures did not load. Reload the page to try again.', true));
+    });
+  }
+
+  // Applies a change to a copy, saves it, and only then shows it
+  async function change(edit, done, extra) {
+    if (busy) return false;
+    busy = true;
+    novelsEl.classList.add('busy');
+    try {
+      const next = JSON.parse(JSON.stringify(art));
+      edit(next);
+      await saveHeroArt(next, extra);
+      art = next;
+      render();
+      say(done);
+      return true;
+    } catch (e) {
+      say(e.status === 403 ? 'This account is not allowed to change the fan art.'
+                           : 'That did not save. Check your connection and try again.', true);
+      return false;
+    } finally {
+      busy = false;
+      novelsEl.classList.remove('busy');
+    }
+  }
+
+  // Shrinks a picture until it fits in one Firestore document
+  async function toJPEG(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      let side = Math.min(MAX_SIDE, Math.max(img.naturalWidth, img.naturalHeight));
+      for (let quality = .88; ; quality -= .08) {
+        if (quality < .6) { quality = .8; side *= .8; }
+        const scale = side / Math.max(img.naturalWidth, img.naturalHeight);
+        const c = document.createElement('canvas');
+        c.width  = Math.max(1, Math.round(img.naturalWidth  * scale));
+        c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const g = c.getContext('2d');
+        g.fillStyle = '#111010'; // JPEG has no transparency
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        const out = c.toDataURL('image/jpeg', quality);
+        if (out.length <= MAX_CHARS) return out;
+      }
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  novelsEl.addEventListener('change', async e => {
+    const files = [...(e.target.files || [])];
+    const slug  = e.target.closest('.art-novel')?.dataset.slug;
+    if (!files.length || !slug || busy) return;
+    const unreadable = [];
+    let added = 0;
+    for (const file of files) {
+      say(`Adding picture ${added + unreadable.length + 1} of ${files.length}…`);
+      let image;
+      try { image = await toJPEG(file); } catch { unreadable.push(file.name); continue; }
+      const id = crypto.randomUUID();
+      const ok = await change(
+        next => { (next[slug] ||= []).push({ id, focus: '50% 30%' }); }, '', { add: { id, image } });
+      if (!ok) return; // change() has said why
+      added++;
+    }
+    if (unreadable.length) say(`Could not open ${unreadable.join(', ')}. Use JPG, PNG or WebP.`, true);
+    else say(added === 1 ? 'Picture added.' : `${added} pictures added.`);
+  });
+
+  novelsEl.addEventListener('click', e => {
+    const card = e.target.closest('.art-card');
+    if (!card) return;
+    const slug = card.closest('.art-novel').dataset.slug;
+    const i    = Number(card.dataset.i);
+    const act  = e.target.closest('[data-do]')?.dataset.do;
+
+    if (act === 'remove') {
+      const pic = art[slug][i];
+      if (!confirm('Remove this picture from the home page?')) return;
+      change(next => { next[slug].splice(i, 1); }, 'Picture removed.', { remove: pic.id });
+    } else if (act) {
+      const to = act === 'left' ? i - 1 : i + 1;
+      change(next => { next[slug].splice(to, 0, ...next[slug].splice(i, 1)); }, 'Order saved.');
+    } else if (e.target.closest('.art-pick')) {
+      const box = card.querySelector('.art-pick').getBoundingClientRect();
+      const pct = (at, size) => `${Math.round(Math.min(1, Math.max(0, at / size)) * 100)}%`;
+      const focus = `${pct(e.clientX - box.left, box.width)} ${pct(e.clientY - box.top, box.height)}`;
+      change(next => { next[slug][i].focus = focus; }, 'Position saved.');
+    }
+  });
+
+  async function init() {
+    await checkAuth();
+    try {
+      if (!auth.currentUser) throw new Error('offline');
+      if (!await isSiteOwner()) { showState('state-empty'); return; }
+      const [list, index] = await Promise.all([loadHeroArt(), loadIndex()]);
+      art = list;
+      index.novels.forEach(n => { titles[n.slug] = n.title; });
+      render();
+      showState('content');
+    } catch (e) {
+      document.getElementById('state-error').textContent =
+        'Could not load the fan art. Check your connection and reload the page.';
+      showState('state-error');
+    }
+  }
+
+  init();
+</script>
+</body>
+</html>

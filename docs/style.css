@@ -110,7 +110,7 @@ img { display: block; max-width: 100%; }
   padding: 0 12px;
 }
 .search-input.header-search::placeholder { color: var(--ink-dim); }
-:is(.icon-btn, .avatar, .genre-btn, .genre-item, .hero-book, .btn-start, .btn-continue, .tag-clear):focus-visible {
+:is(.icon-btn, .avatar, .genre-btn, .genre-item, .hero-dot, .btn-start, .btn-continue, .tag-clear):focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
@@ -189,17 +189,14 @@ img { display: block; max-width: 100%; }
   border-bottom: 1px solid var(--border);
 }
 .hero[hidden] { display: none; }
-.hero::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(90deg, rgba(17,16,16,.9) 0%, rgba(17,16,16,.72) 45%, rgba(17,16,16,.4) 100%);
-}
+/* One layer per picture; the newest fades in on top */
+.hero-stage, .hero-layer { position: absolute; inset: 0; }
+.hero-stage { z-index: -1; }
+.hero-layer { background: var(--bg); animation: hero-in .8s ease; }
+@keyframes hero-in { from { opacity: 0; } }
 .hero-backdrop {
   position: absolute;
   inset: 0;
-  z-index: -2;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -207,50 +204,66 @@ img { display: block; max-width: 100%; }
   filter: blur(36px) saturate(1.25);
   transform: scale(1.2);
 }
-.hero-inner {
-  min-height: 430px;
-  padding-top: 44px;
-  padding-bottom: 44px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 48px;
+.hero-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(17,16,16,.9) 0%, rgba(17,16,16,.72) 45%, rgba(17,16,16,.45) 100%);
 }
-.hero-copy { flex: 1; min-width: 0; max-width: 560px; }
+/* The picture stands on the right, and its edges melt into the backdrop */
+.hero-art {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: max(24px, calc((100% - var(--max-site)) / 2));
+  width: min(50%, 560px);
+  height: 100%;
+  object-fit: cover;
+  -webkit-mask-image: linear-gradient(90deg, transparent, rgba(0,0,0,.15) 10%, rgba(0,0,0,.6) 25%, #000 42%, #000 82%, rgba(0,0,0,.4) 93%, transparent);
+  mask-image: linear-gradient(90deg, transparent, rgba(0,0,0,.15) 10%, rgba(0,0,0,.6) 25%, #000 42%, #000 82%, rgba(0,0,0,.4) 93%, transparent);
+}
+.hero-layer.wide .hero-art {
+  right: 0;
+  width: 100%;
+  -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,.15), #000 60%);
+  mask-image: linear-gradient(90deg, rgba(0,0,0,.15), #000 60%);
+}
+.hero-inner {
+  min-height: 560px;
+  padding-top: 44px;
+  padding-bottom: 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 14px;
+}
+.hero-copy { max-width: min(100%, 560px); }
 .hero-title {
   font-size: clamp(1.8rem, 4vw, 3rem);
   line-height: 1.08;
   letter-spacing: -.01em;
   text-wrap: balance;
+  text-shadow: 0 1px 18px rgba(0,0,0,.6);
 }
-.hero-meta { margin-top: 14px; font-size: .95rem; color: #cfc8ba; }
 .hero-actions { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 10px; }
 .hero-actions .btn-start, .hero-actions .btn-continue { margin: 0; padding: 11px 22px; font-size: .9rem; }
 .hero-actions .btn-continue { background: rgba(12,11,11,.55); color: var(--ink); border-color: rgba(233,228,218,.3); }
 .hero-actions .btn-continue:hover { border-color: var(--ink); }
 
-/* Covers stand on a shelf; the chosen one is pulled forward */
-.hero-shelf { display: flex; align-items: flex-end; gap: 12px; flex-shrink: 0; }
-.hero-book {
-  width: 76px;
-  aspect-ratio: 2 / 3;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  overflow: hidden;
-  background: var(--bg-hover);
-  font-size: 2rem;
-  cursor: pointer;
-  opacity: .7;
-  transition: width .35s ease, opacity .2s;
+/* Switches between the featured novels */
+.hero-dots { display: flex; margin-left: -4px; }
+.hero-dot { padding: 14px 4px; border: 0; background: none; cursor: pointer; }
+.hero-dot::before {
+  content: '';
+  display: block;
+  width: 28px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(233,228,218,.4);
 }
-.hero-book img { width: 100%; height: 100%; object-fit: cover; }
-.hero-book:hover { opacity: 1; }
-.hero-book[aria-pressed="true"] {
-  width: 224px;
-  opacity: 1;
-  box-shadow: 0 18px 40px rgba(0,0,0,.55);
-}
+.hero-dot:hover::before { background: var(--ink); }
+.hero-dot[aria-pressed="true"]::before { background: var(--gold); }
 
 .library-head {
   padding: 32px 0 0;
@@ -717,10 +730,58 @@ img { display: block; max-width: 100%; }
 .form-msg:empty { display: none; }
 .form-msg.bad { color: #e57365; }
 
+/* ── Fan art page ───────────────────────────────────────────── */
+.art-head { padding: 40px 0 8px; }
+.art-head h1 { font-size: 1.6rem; line-height: 1.2; margin-bottom: 10px; }
+.art-head p, .art-none { color: var(--ink-dim); font-size: .9rem; }
+.art-msg { position: sticky; top: 70px; z-index: 5; margin: 12px 0 0; padding: 10px 14px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r); }
+.art-novel { padding: 28px 0; }
+.art-novel + .art-novel { border-top: 1px solid var(--border); }
+.art-novel h2 { font-size: 1.15rem; margin-bottom: 12px; }
+#novels.busy { opacity: .6; pointer-events: none; }
+.art-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px; align-items: start; margin-top: 12px; }
+.art-pick { position: relative; cursor: crosshair; background: var(--bg-hover); min-height: 120px; border-radius: 4px; overflow: hidden; }
+.art-pick img { width: 100%; }
+.art-focus {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: rgba(201,168,76,.7);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.6);
+  pointer-events: none;
+}
+.art-card figcaption { display: flex; gap: 6px; margin-top: 8px; }
+.art-card .page-btn { font-family: inherit; }
+.art-card .page-btn:disabled { opacity: .35; cursor: default; }
+.art-remove { margin-left: auto; }
+.art-add {
+  position: relative;
+  min-height: 160px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--gold-dim);
+  border-radius: 4px;
+  color: var(--gold);
+  font-size: .9rem;
+  cursor: pointer;
+}
+.art-add:hover { background: rgba(201,168,76,.08); }
+.art-add:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
+.art-add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
 /* ── Responsive ─────────────────────────────────────────────── */
 @media (max-width: 860px) {
-  .hero-inner { flex-direction: column-reverse; align-items: flex-start; justify-content: flex-end; gap: 24px; min-height: 0; padding-top: 28px; padding-bottom: 32px; }
-  .hero-copy { flex: none; width: 100%; }
+  .hero-inner { min-height: 520px; }
+  /* No room beside the title, so the picture fills the hero behind it */
+  .hero-art, .hero-layer.wide .hero-art {
+    right: 0;
+    width: 100%;
+    -webkit-mask-image: linear-gradient(#000 35%, rgba(0,0,0,.35) 65%, rgba(0,0,0,.1) 85%);
+    mask-image: linear-gradient(#000 35%, rgba(0,0,0,.35) 65%, rgba(0,0,0,.1) 85%);
+  }
 }
 
 @media (max-width: 640px) {
@@ -736,11 +797,7 @@ img { display: block; max-width: 100%; }
     grid-template-rows: repeat(var(--rows-narrow), auto);
   }
   .search-input.header-search { font-size: 16px; padding: 0 8px; } /* under 16px, iOS zooms in on focus */
-  .hero .hero-inner { padding-top: 24px; padding-bottom: 28px; }
-  .hero-shelf { gap: 8px; max-width: 100%; }
-  .hero-book { width: 44px; }
-  .hero-book[aria-pressed="true"] { width: 132px; }
-  .hero-copy { min-height: 190px; }
+  .hero .hero-inner { padding-top: 24px; padding-bottom: 20px; }
   .library-stats { margin-left: 0; width: 100%; }
   .container, .prose-container { padding: 0 16px; }
   .novel-hero { flex-direction: column; }
