@@ -5,9 +5,10 @@
    people/<uid>     { name }                  the name friends see
    codes/<code>     { uid }                   the code people add you with
    friends/<a>_<b>  { users, from, accepted } a request, then a friendship
-   lounges/<id>     { users, from, joined, novel, progress: { <uid>: place } }
+   lounges/<id>     { users, from, joined, progress: { <uid>: place } }
 
-   A lounge holds its own copy of each reader's place in its novel, so a friend
+   A lounge holds its own copy of each reader's place in the novel they picked,
+   which may be the same one or not, so a friend
    never gets access to the rest of your reading.
 */
 
@@ -158,38 +159,43 @@ function _updateLounge(id, data, fieldPaths = Object.keys(data)) {
   }]);
 }
 
-function joinLounge(id)            { return _updateLounge(id, { joined: true }); }
-function setLoungeNovel(id, novel) { return _updateLounge(id, { novel }); }
-function closeLounge(id)           { return _commit([{ delete: _docName(`lounges/${id}`) }]); }
+function joinLounge(id)  { return _updateLounge(id, { joined: true }); }
+function closeLounge(id) { return _commit([{ delete: _docName(`lounges/${id}`) }]); }
 
-// A reader's place in the lounge's novel. Places carry the novel they belong to,
-// so one saved just before the novel changed is not mistaken for the new one.
-function placeIn(lounge, uid) {
-  const place = (lounge.progress || {})[uid];
-  return place && lounge.novel && place.novel === lounge.novel ? place : null;
+// Each reader picks their own novel, and their place names the one they picked.
+// Lounges made before that have one shared `novel`, used until a reader picks.
+function placeIn(lounge, uid) { return (lounge.progress || {})[uid] || null; }
+function novelOf(lounge, uid) { return (placeIn(lounge, uid) || lounge).novel || ''; }
+
+// This reader's place in `slug`, as a lounge stores it. `at` is 0 before they start.
+function _myPlace(slug) {
+  const mine = getProgress(slug);
+  return mine
+    ? { novel: slug, chapter: mine.chapter, title: String(mine.title || '').slice(0, 300), at: mine.timestamp }
+    : { novel: slug, chapter: 0, title: '', at: 0 };
 }
 
-// Copies this reader's place into a lounge they have joined. True if it changed.
-async function sharePlace(lounge) {
+async function _savePlace(lounge, place) {
   const uid = auth.currentUser.uid;
-  const mine = lounge.novel && getProgress(lounge.novel);
-  if (!mine || isInvitation(lounge)) return false;
-  const shown = placeIn(lounge, uid);
-  if (shown && shown.at >= mine.timestamp) return false;
-  const place = {
-    novel: lounge.novel, chapter: mine.chapter,
-    title: String(mine.title || '').slice(0, 300), at: mine.timestamp,
-  };
   await _updateLounge(lounge.id, { progress: { [uid]: place } }, [`progress.\`${uid}\``]);
   lounge.progress = { ...lounge.progress, [uid]: place };
-  return true;
+}
+
+function pickNovel(lounge, slug) { return _savePlace(lounge, _myPlace(slug)); }
+
+// Copies this reader's latest place into a lounge they have joined
+async function sharePlace(lounge) {
+  const uid = auth.currentUser.uid, slug = novelOf(lounge, uid);
+  if (!slug || isInvitation(lounge)) return;
+  const place = _myPlace(slug), shown = placeIn(lounge, uid);
+  if (!shown || place.at > shown.at) await _savePlace(lounge, place);
 }
 
 // Called whenever a chapter is opened
 async function shareProgress(slug) {
   if (typeof auth === 'undefined' || !auth.currentUser || !navigator.onLine) return;
   try {
-    const lounges = (await listLounges()).filter(l => l.novel === slug);
+    const lounges = (await listLounges()).filter(l => novelOf(l, auth.currentUser.uid) === slug);
     await Promise.all(lounges.map(sharePlace));
   } catch (e) { console.warn('[ohara] lounge not updated:', e); }
 }

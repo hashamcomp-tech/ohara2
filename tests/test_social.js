@@ -41,10 +41,10 @@ async function pair() {
   return { ann, bob, friend: (await ann.listFriends())[0] };
 }
 
-async function lounge(novel = 'shadow-slave') {
+async function lounge() {
   const p = await pair();
   const id = await p.ann.startLounge(p.friend);
-  await p.ann.setLoungeNovel(id, novel);
+  await p.ann.pickNovel({ id }, 'shadow-slave');
   return { ...p, id };
 }
 
@@ -77,7 +77,7 @@ test('two people who add each other become friends', async () => {
   assert.equal(await bob.addFriend(await bob.lookUpCode(await ann.myFriendCode())), 'accepted');
 });
 
-test('each friend sees the other\'s chapter in the lounge\'s novel only', async () => {
+test('each friend picks a novel and sees the other\'s chapter in theirs only', async () => {
   const { ann, bob, id } = await lounge();
   bob.saveProgress('reverend-insanity', 900, 'Secret');
   bob.saveProgress('shadow-slave', 40, 'Forty');
@@ -86,16 +86,39 @@ test('each friend sees the other\'s chapter in the lounge\'s novel only', async 
 
   await bob.joinLounge(id);
   await bob.shareProgress('shadow-slave');
+  assert.equal(ann.placeIn(await ann.loadLounge(id), bob.uid), null, 'not shared before picking');
+  await bob.pickNovel({ id }, 'super-gene');
+  assert.equal(ann.placeIn(await ann.loadLounge(id), bob.uid).at, 0, 'picked, not started');
+  bob.saveProgress('super-gene', 40, 'Forty');
+  await bob.shareProgress('super-gene');
   await bob.shareProgress('reverend-insanity');
   ann.saveProgress('shadow-slave', 52, 'Fifty-two');
   await ann.shareProgress('shadow-slave');
   const seen = await ann.loadLounge(id);
   assert.equal(ann.placeIn(seen, bob.uid).chapter, 40);
+  assert.equal(ann.novelOf(seen, bob.uid), 'super-gene');
+  assert.equal(ann.novelOf(seen, ann.uid), 'shadow-slave');
   assert.equal(ann.placeIn(seen, ann.uid).chapter, 52);
   assert.doesNotMatch(JSON.stringify(seen), /reverend|Secret/);
 
-  await bob.setLoungeNovel(id, 'super-gene');
-  assert.equal(ann.placeIn(await ann.loadLounge(id), bob.uid), null, 'the old place is not shown for a new novel');
+  await bob.pickNovel({ id }, 'shadow-slave');
+  const now = ann.placeIn(await ann.loadLounge(id), bob.uid);
+  assert.equal(now.novel, 'shadow-slave');
+  assert.equal(now.chapter, 40, 'a novel already started keeps its place');
+});
+
+test('a lounge from before, with one shared novel, still works', async () => {
+  const { ann, bob, friend } = await pair();
+  const id = await ann.startLounge(friend);
+  await ann._updateLounge(id, { novel: 'shadow-slave' });
+  await bob.joinLounge(id);
+  assert.equal(bob.novelOf(await bob.loadLounge(id), bob.uid), 'shadow-slave');
+  bob.saveProgress('shadow-slave', 9, 'Nine');
+  await bob.shareProgress('shadow-slave');
+  await bob.pickNovel({ id }, 'super-gene');
+  const seen = await ann.loadLounge(id);
+  assert.equal(ann.novelOf(seen, bob.uid), 'super-gene');
+  assert.equal(ann.novelOf(seen, ann.uid), 'shadow-slave');
 });
 
 test('a lounge is closed to everyone else, and to tampering', async () => {
@@ -110,7 +133,7 @@ test('a lounge is closed to everyone else, and to tampering', async () => {
   await refused(eve.fsRequest('/codes'));
   await refused(eve.fsRequest('/people'));
 
-  await refused(bob.setLoungeNovel(id, 'x'));
+  await refused(bob.pickNovel({ id }, 'x'));
   await refused(ann.joinLounge(id));
   await bob.joinLounge(id);
   const place = { novel: 'shadow-slave', chapter: 1, title: '', at: 1 };
@@ -144,6 +167,7 @@ test('a guest who leaves disappears from everyone\'s lists', async () => {
 test('opening a chapter shares it right away', async () => {
   const { ann, bob, id } = await lounge();
   await bob.joinLounge(id);
+  await bob.pickNovel({ id }, 'shadow-slave');
   let shared;
   const share = bob.shareProgress;
   bob.shareProgress = slug => (shared = share(slug));

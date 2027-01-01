@@ -229,7 +229,7 @@ __pycache__/
 | Genre menu | Browse the library by genre |
 | Profile page | See your email, change your name or password, sign out |
 | Friends | Add someone with their friend code or link; they choose whether to accept |
-| Lounges | Two friends pick a novel and see which chapter the other is on. Only that novel's progress is shared, and only between them. `firestore.rules` enforces this, and must be published with the Firebase CLI: merging doesn't do it |
+| Lounges | Two friends each pick a novel, the same or different, and see which chapter the other is on. Only the novel you pick is shared, and only between the two of you. `firestore.rules` enforces this, and must be published with the Firebase CLI: merging doesn't do it |
 | Live search | Filter novels by name instantly |
 | Content Filter| Password-protected filter to lock/unlock specific novel visibility |
 | Chapter list | Paginated list (100 per page) |

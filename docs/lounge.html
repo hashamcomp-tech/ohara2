@@ -45,14 +45,11 @@
     </section>
 
     <div id="room" class="hidden">
-      <section class="lounge-novel" id="novel"></section>
-      <section class="profile-section hidden" id="places-section">
-        <h2 id="gap"></h2>
-        <ul class="places" id="places"></ul>
-      </section>
+      <p class="lounge-gap" id="gap"></p>
+      <div id="readers"></div>
 
       <section class="profile-section hidden" id="picker">
-        <h2>Pick a novel</h2>
+        <h2>Pick your novel</h2>
         <input class="search-input" type="search" id="find" placeholder="Search" aria-label="Search novels" autocomplete="off">
         <ul class="people" id="choices"></ul>
       </section>
@@ -84,58 +81,66 @@
   const cover = n => n.cover
     ? `<img src="${esc(n.cover)}" alt="" loading="lazy">` : '<span class="cover-fallback">📖</span>';
 
-  function renderPlaces(novel) {
-    const me = auth.currentUser.uid, friend = otherOf(lounge);
-    const mine = placeIn(lounge, me), theirs = placeIn(lounge, friend);
+  const novelBy = slug => slug && (novels.find(n => n.slug === slug) || { slug, title: slug });
+
+  // One reader: their novel, how far they are, and what you can do about it
+  function readerHTML(uid) {
+    const me = uid === auth.currentUser.uid;
+    const novel = novelBy(novelOf(lounge, uid));
+    const place = placeIn(lounge, uid);
+    const name = `<h2>${me ? 'You' : esc(friendName)}</h2>`;
+    const wrap = (body, pic = '') => `<section class="profile-section reader">${name}<div class="lounge-novel">${pic}<div>${body}</div></div></section>`;
+    const change = `<button type="button" class="nav-btn" data-do="change" aria-expanded="${picking}">Change novel</button>`;
+
+    if (!novel) return wrap(`<p>${me ? 'Pick a novel below.'
+      : lounge.joined ? 'Hasn\'t picked a novel yet.' : 'Hasn\'t joined yet.'}</p>`);
+    if (hides(novel)) return wrap(
+      `<p>This novel is hidden by your content filter.</p>${me ? `<div class="form-actions">${change}</div>` : ''}`);
+
+    const started = place && place.at;
     const total = novel.totalChapters || 0;
-
-    const row = (name, place, none) => {
-      const pct = place && total ? Math.min(100, Math.max(1, Math.round(place.chapter / total * 100))) : 0;
-      return `
-      <li class="place">
-        <div class="place-head"><strong>${esc(name)}</strong>
-          <span>${place ? `Chapter ${esc(place.chapter.toLocaleString())}${total ? ` of ${total.toLocaleString()}` : ''}` : none}</span></div>
+    const pct = started && total ? Math.min(100, Math.max(1, Math.round(place.chapter / total * 100))) : 0;
+    const same = novel.slug === novelOf(lounge, auth.currentUser.uid);
+    const page = `novel.html?slug=${encodeURIComponent(novel.slug)}`;
+    return wrap(`
+      <h3><a href="${page}">${esc(novel.title)}</a></h3>
+      <div class="place">
+        <span>${started ? `Chapter ${esc(place.chapter.toLocaleString())}${total ? ` of ${total.toLocaleString()}` : ''}`
+          : me || lounge.joined ? 'Not started' : 'Hasn\'t joined yet'}</span>
         <div class="place-bar"><span style="width:${pct}%"></span></div>
-        ${place ? `<small>${esc(place.title)}<br>Opened ${timeAgo(place.at)}</small>` : ''}
-      </li>`;
-    };
-    $('places').innerHTML = row('You', mine, 'Not started')
-      + row(friendName, theirs, lounge.joined ? 'Not started' : 'Hasn\'t joined yet');
+        ${started ? `<small>${esc(place.title)}<br>Opened ${timeAgo(place.at)}</small>` : ''}
+      </div>
+      <div class="form-actions">${me
+        ? `<a class="btn-start" href="${readLink(novel)}">${getProgress(novel.slug) ? 'Continue reading' : 'Start reading'}</a>${change}`
+        : same ? '' : `<button type="button" class="nav-btn" data-do="same" data-slug="${esc(novel.slug)}">Read this too</button>`}</div>`,
+      `<a class="lounge-cover" href="${page}" tabindex="-1" aria-hidden="true">${cover(novel)}</a>`);
+  }
 
-    const gap = mine && theirs ? theirs.chapter - mine.chapter : null;
-    const far = Math.abs(gap).toLocaleString() + (Math.abs(gap) === 1 ? ' chapter' : ' chapters');
-    $('gap').textContent = gap === null ? 'Progress'
-      : gap === 0 ? 'You\'re on the same chapter'
-      : gap > 0 ? `${friendName} is ${far} ahead` : `You're ${far} ahead`;
+  // Who is ahead, when both are reading the same novel
+  function gapText(me, friend) {
+    const mine = placeIn(lounge, me), theirs = placeIn(lounge, friend);
+    if (!mine || !theirs || !mine.at || !theirs.at || mine.novel !== theirs.novel) return '';
+    const gap = theirs.chapter - mine.chapter;
+    const far = `${Math.abs(gap).toLocaleString()} ${Math.abs(gap) === 1 ? 'chapter' : 'chapters'} ahead`;
+    return gap === 0 ? 'You\'re on the same chapter' : gap > 0 ? `${friendName} is ${far}` : `You're ${far}`;
   }
 
   function render() {
+    const me = auth.currentUser.uid, friend = otherOf(lounge);
     $('title').textContent = `Lounge with ${friendName}`;
     const invited = isInvitation(lounge);
     $('join-section').classList.toggle('hidden', !invited);
     $('room').classList.toggle('hidden', invited);
-    const novel = lounge.novel && (novels.find(n => n.slug === lounge.novel) || { slug: lounge.novel, title: lounge.novel });
-    const hidden = novel && hides(novel);
-    const title = hidden ? 'a novel your content filter hides' : novel && novel.title;
     if (invited) {
-      $('join-text').textContent = `${friendName} invited you to read ${title || 'together'}. ` +
-        'In a lounge you both see which chapter the other is on, for the lounge\'s novel only.';
+      const theirs = novelBy(novelOf(lounge, friend));
+      $('join-text').textContent = `${friendName} invited you to read together.`
+        + (theirs && !hides(theirs) ? ` They picked ${theirs.title}.` : '')
+        + ' You each pick a novel, the same one or different ones, and see which chapter the other is on. Only the novel you pick is shared.';
       return;
     }
-
-    $('novel').innerHTML = !novel ? ''
-      : hidden ? '<p>This lounge\'s novel is hidden by your content filter.</p><button class="nav-btn" id="change">Change novel</button>'
-      : `<a class="lounge-cover" href="novel.html?slug=${encodeURIComponent(novel.slug)}">${cover(novel)}</a>
-         <div>
-           <h2><a href="novel.html?slug=${encodeURIComponent(novel.slug)}">${esc(novel.title)}</a></h2>
-           <div class="form-actions">
-             <a class="btn-start" href="${readLink(novel)}">${getProgress(novel.slug) ? 'Continue reading' : 'Start reading'}</a>
-             <button class="nav-btn" id="change" aria-expanded="${picking}">Change novel</button>
-           </div>
-         </div>`;
-    $('places-section').classList.toggle('hidden', !novel || hidden);
-    if (novel && !hidden) renderPlaces(novel);
-    $('picker').classList.toggle('hidden', !!novel && !picking);
+    $('gap').textContent = gapText(me, friend);
+    $('readers').innerHTML = readerHTML(me) + readerHTML(friend);
+    $('picker').classList.toggle('hidden', !!novelOf(lounge, me) && !picking);
   }
 
   function readLink(novel) {
@@ -148,7 +153,7 @@
     const find = $('find').value.trim().toLowerCase();
     const list = novels.filter(n => !hides(n) && n.title.toLowerCase().includes(find));
     $('choices').innerHTML = list.map(n => `
-      <li><button type="button" class="choice" data-slug="${esc(n.slug)}" aria-pressed="${n.slug === lounge.novel}">
+      <li><button type="button" class="choice" data-slug="${esc(n.slug)}" aria-pressed="${n.slug === novelOf(lounge, auth.currentUser.uid)}">
         <span class="choice-cover">${cover(n)}</span>
         <span class="person-text"><strong>${esc(n.title)}</strong><small>${(n.totalChapters || 0).toLocaleString()} chapters</small></span>
       </button></li>`).join('') || '<li class="art-none">No novels match.</li>';
@@ -178,21 +183,24 @@
   $('close').addEventListener('click', e => {
     if (confirm(`Close this lounge? It closes for ${friendName} too. Your reading progress is kept.`)) act(e.target, end);
   });
-  $('novel').addEventListener('click', e => {
-    if (e.target.id !== 'change') return;
+  const pick = btn => act(btn, async () => {
+    await pickNovel(lounge, btn.dataset.slug);
+    picking = false;
+    window.scrollTo(0, 0);
+  });
+  $('readers').addEventListener('click', e => {
+    const btn = e.target.closest('[data-do]');
+    if (!btn) return;
+    if (btn.dataset.do === 'same') { pick(btn); return; }
     picking = !picking;
     renderChoices();
     render();
+    if (picking) $('picker').scrollIntoView({ block: 'start' });
   });
   $('find').addEventListener('input', renderChoices);
   $('choices').addEventListener('click', e => {
     const btn = e.target.closest('.choice');
-    if (!btn) return;
-    act(btn, async () => {
-      await setLoungeNovel(id, btn.dataset.slug);
-      picking = false;
-      window.scrollTo(0, 0);
-    });
+    if (btn) pick(btn);
   });
 
   async function init() {
